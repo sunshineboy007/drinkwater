@@ -1,193 +1,459 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Switch, TextInput, Alert, Platform } from 'react-native';
-import { useDrinkingData } from '../../hooks/useDrinkingData';
-import { Colors, FontSize, Spacing } from '../../constants/theme';
-import { UserSettings } from '../../types';
+import React, { useEffect, useState } from 'react';
+import { View, Switch, Alert, Platform, Modal, Button, AppState, Linking } from 'react-native';
+import { usePathname } from 'expo-router';
+import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import Constants from 'expo-constants';
+import { useDrinkingData } from '../../hooks/DrinkingProvider';
+import {
+  INTERVAL_OPTIONS,
+  minutes,
+  dailyCount,
+  nextReminder,
+  capacityWarning,
+  IOS_DAILY_LIMIT,
+} from '../../utils/notifications';
+import type { UserSettings } from '../../types';
+import { ActionButton, Card, Label, Page, ui, usePalette } from '../../components/UI';
+import { Cups } from '../../components/Cups';
+import { Profile } from '../../components/Profile';
+import { Portrait } from '../../components/Lagoon';
+import { widgetBridge, readAlarmStatus, type AlarmStatus } from '../../hooks/useNotifications';
+import { useMotion } from '../../hooks/Motion';
+import { clockTime, getTodayString } from '../../utils/dateUtils';
 
+function NativeReminder({ revision }: { revision: number }) {
+  const { days, date } = useDrinkingData();
+  const today = days[date];
+  const visible = usePathname() === '/settings';
+  const [info, setInfo] = useState<AlarmStatus>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!visible || !readAlarmStatus) return;
+    const read = readAlarmStatus;
+    let timer: ReturnType<typeof setTimeout> | undefined,
+      alive = true;
+    async function update() {
+      clearTimeout(timer);
+      if (AppState.currentState !== 'active') return;
+      try {
+        const value = await read();
+        if (!alive) return;
+        setInfo(value);
+        setFailed(false);
+        // Refresh just after the due time while this screen is visible.
+        if (value.next > 0 && AppState.currentState === 'active') {
+          const delay = value.next - Date.now() + 1600;
+          timer = setTimeout(update, delay > 0 ? delay : 30000);
+        }
+      } catch {
+        if (alive) setFailed(true);
+      }
+    }
+    void update();
+    const sub = AppState.addEventListener('change', update);
+    return () => {
+      alive = false;
+      sub.remove();
+      clearTimeout(timer);
+    };
+  }, [visible, revision, today]);
+  if (failed) return <Label>暂时读不到提醒状态，请重新安排提醒。</Label>;
+  if (!info) return null;
+  const when = (stamp: number) => {
+    const d = new Date(stamp);
+    return d.getMonth() + 1 + '月' + d.getDate() + '日 ' + clockTime(d);
+  };
+  const result =
+    info.result === 'submitted'
+      ? '已提交通知'
+      : info.result === 'blocked'
+        ? '通知权限或通道已关闭'
+        : info.result === 'skipped'
+          ? '已过时或处于勿扰时段，已跳过'
+          : '通知提交失败';
+  const late = info.next > 0 && info.next < Date.now() - 1000;
+  const xiaomi = /xiaomi|redmi|poco/i.test(info.brand);
+  return (
+    <>
+      <Label bold>
+        {info.failed || !info.next
+          ? '提醒尚未排好，请重新安排'
+          : (late ? '已过计划时间，等待系统触发 · ' : '下次计划提醒 · ') + when(info.next)}
+      </Label>
+      {info.next > 0 && !info.precise && <Label muted>当前为非精确提醒，可能延迟。</Label>}
+      {info.due > 0 && (
+        <Label muted>
+          上次计划 {when(info.due)} · {info.recovered ? '返回应用时补查' : '系统触发'}{' '}
+          {when(info.handled)} · {result}
+        </Label>
+      )}
+      {info.restricted && <Label>系统正在限制本应用的后台活动。</Label>}
+      {(xiaomi || info.restricted || late || info.recovered) && (
+        <>
+          <Label muted>
+            {xiaomi
+              ? '若锁屏后收不到提醒，请检查后台自启动和应用省电策略。'
+              : '若提醒延迟，请检查应用的后台活动限制。'}
+          </Label>
+          <ActionButton
+            kind="soft"
+            title="查看应用系统设置"
+            onPress={() => {
+              Linking.openSettings().catch(() => Alert.alert('请手动打开应用信息'));
+            }}
+          />
+        </>
+      )}
+    </>
+  );
+}
 
-const GOAL_OPTIONS = [6, 8, 10, 12];
-const ML_OPTIONS = [150, 200, 250, 300];
-const INTERVAL_OPTIONS = [15, 30, 45, 60, 90];
+function NextReminder({ settings }: { settings: UserSettings }) {
+  const [label, setLabel] = useState('');
+  const visible = usePathname() === '/settings';
+  useEffect(() => {
+    if (!visible) return;
+    let timer: ReturnType<typeof setTimeout>;
+    function update() {
+      clearTimeout(timer);
+      if (AppState.currentState !== 'active') return;
+      const now = new Date();
+      const next = nextReminder(settings, now);
+      if (!next) return;
+      const day = getTodayString(now) === getTodayString(next) ? '今天' : '明天';
+      setLabel('下次计划提醒 · ' + day + ' ' + clockTime(next));
+      const midnight = new Date(now);
+      midnight.setHours(24, 0, 0, 0);
+      timer = setTimeout(update, Math.min(+midnight, +next) - +now + 100);
+    }
+    update();
+    const sub = AppState.addEventListener('change', update);
+    return () => {
+      clearTimeout(timer);
+      sub.remove();
+    };
+  }, [visible, settings]);
+  return label ? <Label bold>{label}</Label> : null;
+}
+
+function TimeInput({ value, onChange }: { value: string; onChange: (time: string) => void }) {
+  const [draft, setDraft] = useState<Date | null>(null);
+  const date = new Date(2000, 0, 15);
+  date.setHours(0, minutes(value), 0, 0);
+  function commit(chosen: Date) {
+    const next = [chosen.getHours(), chosen.getMinutes()]
+      .map((n) => String(n).padStart(2, '0'))
+      .join(':');
+    if (next !== value) onChange(next);
+    setDraft(null);
+  }
+  function open() {
+    if (Platform.OS === 'ios') setDraft(date);
+    else if (Platform.OS === 'android')
+      DateTimePickerAndroid.open({
+        mode: 'time',
+        value: date,
+        is24Hour: true,
+        onValueChange: (_, chosen) => commit(chosen),
+      });
+    else Alert.alert('请在手机上设置勿扰时间');
+  }
+
+  return (
+    <>
+      <ActionButton title={value} onPress={open} />
+      {draft && (
+        <Modal transparent animationType="fade" onRequestClose={() => setDraft(null)}>
+          <View
+            style={{ flex: 1, justifyContent: 'center', padding: 18, backgroundColor: '#0007' }}
+          >
+            <View style={{ backgroundColor: 'white', padding: 12, borderRadius: 20 }}>
+              <DateTimePicker
+                mode="time"
+                display="spinner"
+                themeVariant="light"
+                value={draft}
+                onValueChange={(_, chosen) => setDraft(chosen)}
+              />
+              <View style={ui.row}>
+                <Button title="取消" onPress={() => setDraft(null)} />
+                <Button title="完成" onPress={() => commit(draft)} />
+              </View>
+            </View>
+          </View>
+        </Modal>
+      )}
+    </>
+  );
+}
 
 export default function SettingsScreen() {
-  const { settings, updateSettings, resetToday } = useDrinkingData();
-  const [localSettings, setLocalSettings] = useState<UserSettings>(settings);
-
-  useEffect(() => {
-    setLocalSettings(settings);
-  }, [settings]);
-
+  const motion = useMotion();
+  const { world, settings, notifications, dispatch, backup, busy } = useDrinkingData();
+  const smartAvailable = !!widgetBridge && !!readAlarmStatus;
+  const smart = smartAvailable && settings.reminderMode !== 'fixed';
+  const widgetEnabled = !!widgetBridge && (settings.widgetReminder ?? settings.reminderEnabled);
+  const [editing, setEditing] = useState(false);
+  const c = usePalette();
   function handleChange<K extends keyof UserSettings>(key: K, value: UserSettings[K]) {
-    const newSettings = { ...localSettings, [key]: value };
-    setLocalSettings(newSettings);
-    updateSettings(newSettings);
+    if (
+      Platform.OS === 'ios' &&
+      (key === 'quietStart' || key === 'quietEnd' || key === 'reminderInterval')
+    ) {
+      const warning = capacityWarning({ ...settings, [key]: value }, IOS_DAILY_LIMIT);
+      if (warning) return Alert.alert('未保存提醒设置', warning);
+    }
+    void dispatch({ type: 'settings', patch: { [key]: value } });
   }
 
   function handleResetToday() {
     Alert.alert('重置今日数据', '确定要重置今日喝水记录吗？', [
       { text: '取消', style: 'cancel' },
-      { text: '确定', style: 'destructive', onPress: () => resetToday() },
+      {
+        text: '确定',
+        style: 'destructive',
+        onPress: () => {
+          void dispatch({ type: 'reset' });
+        },
+      },
     ]);
   }
 
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      <Text style={styles.pageTitle}>设置</Text>
-
-      {/* Goal section */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>喝水目标</Text>
-        <Text style={styles.label}>每日目标杯数</Text>
-        <View style={styles.optionRow}>
-          {GOAL_OPTIONS.map((g) => (
-            <TouchableOpacity
-              key={g}
-              style={[styles.optionBtn, localSettings.dailyGoal === g && styles.optionActive]}
-              onPress={() => handleChange('dailyGoal', g)}
-            >
-              <Text style={[styles.optionText, localSettings.dailyGoal === g && styles.optionTextActive]}>
-                {g}杯
-              </Text>
-            </TouchableOpacity>
-          ))}
+    <Page menu focus={0.37} title="我的" sub="伙伴、饮水与提醒偏好">
+      <Card>
+        <View style={ui.row}>
+          <Portrait size={64} />
+          <View style={ui.flex}>
+            <Label bold size={19}>
+              {world?.name}
+            </Label>
+            <Label muted>相伴始于 {world?.created}</Label>
+          </View>
         </View>
-
-        <Text style={styles.label}>每杯水量</Text>
-        <View style={styles.optionRow}>
-          {ML_OPTIONS.map((m) => (
-            <TouchableOpacity
-              key={m}
-              style={[styles.optionBtn, localSettings.mlPerCup === m && styles.optionActive]}
-              onPress={() => handleChange('mlPerCup', m)}
-            >
-              <Text style={[styles.optionText, localSettings.mlPerCup === m && styles.optionTextActive]}>
-                {m}ml
-              </Text>
-            </TouchableOpacity>
-          ))}
-        </View>
-      </View>
-
-      {/* Reminder section */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>提醒设置</Text>
-        <View style={styles.switchRow}>
-          <Text style={styles.label}>开启提醒</Text>
-          <Switch
-            value={localSettings.reminderEnabled}
-            onValueChange={(v) => handleChange('reminderEnabled', v)}
-            trackColor={{ true: Colors.primary }}
-          />
-        </View>
-
-        {localSettings.reminderEnabled && (
+        <Label>
+          每日目标 {settings.goalMl} ml · 一杯 {settings.mlPerCup} ml
+        </Label>
+        <ActionButton title="修改名字、目标和杯量" onPress={() => setEditing(true)} />
+      </Card>
+      <Card>
+        <Cups />
+      </Card>
+      <Card title="喝水提醒">
+        {smartAvailable && (
           <>
-            <Text style={styles.label}>提醒间隔</Text>
-            <View style={styles.optionRow}>
-              {INTERVAL_OPTIONS.map((m) => (
-                <TouchableOpacity
-                  key={m}
-                  style={[styles.optionBtn, localSettings.reminderInterval === m && styles.optionActive]}
-                  onPress={() => handleChange('reminderInterval', m)}
-                >
-                  <Text style={[styles.optionText, localSettings.reminderInterval === m && styles.optionTextActive]}>
-                    {m}分
-                  </Text>
-                </TouchableOpacity>
-              ))}
+            <View style={ui.row}>
+              <ActionButton
+                title="智能提醒"
+                style={ui.flex}
+                kind={smart ? 'main' : 'soft'}
+                onPress={() => handleChange('reminderMode', 'smart')}
+              />
+              <ActionButton
+                title="固定提醒"
+                style={ui.flex}
+                kind={!smart ? 'main' : 'soft'}
+                onPress={() => handleChange('reminderMode', 'fixed')}
+              />
             </View>
-
-            <View style={styles.timeRow}>
-              <View style={styles.timeItem}>
-                <Text style={styles.label}>勿扰开始</Text>
-                <TextInput
-                  style={styles.timeInput}
-                  value={localSettings.quietStart}
-                  onChangeText={(v) => handleChange('quietStart', v)}
-                  placeholder="23:00"
-                  keyboardType="numbers-and-punctuation"
-                />
-              </View>
-              <View style={styles.timeItem}>
-                <Text style={styles.label}>勿扰结束</Text>
-                <TextInput
-                  style={styles.timeInput}
-                  value={localSettings.quietEnd}
-                  onChangeText={(v) => handleChange('quietEnd', v)}
-                  placeholder="07:00"
-                  keyboardType="numbers-and-punctuation"
-                />
-              </View>
-            </View>
+            <Label muted>
+              {smart
+                ? '每次喝水后重新计时，今日达标后暂停。'
+                : '从勿扰结束时起，按固定时间表提醒。'}
+            </Label>
           </>
         )}
-      </View>
-
-      {/* Data section */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>数据管理</Text>
-        <TouchableOpacity style={styles.dangerBtn} onPress={handleResetToday}>
-          <Text style={styles.dangerText}>重置今日数据</Text>
-        </TouchableOpacity>
-      </View>
-
-      {/* About */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>关于</Text>
-        <Text style={styles.aboutText}>喝水 App v1.0.0</Text>
-        <Text style={styles.aboutText}>保持喝水，健康生活 💧</Text>
-      </View>
-    </ScrollView>
+        <View style={ui.row}>
+          <Label>{widgetBridge ? '通知提醒' : '开启提醒'}</Label>
+          <Switch
+            value={settings.reminderEnabled}
+            onValueChange={notifications.toggle}
+            disabled={notifications.busy}
+            trackColor={{ true: c.brand }}
+          />
+        </View>
+        {!!widgetBridge && (
+          <View style={ui.row}>
+            <Label>桌面小组件提醒</Label>
+            <Switch
+              accessibilityLabel="桌面小组件提醒"
+              value={widgetEnabled}
+              onValueChange={(v) => handleChange('widgetReminder', v)}
+              trackColor={{ true: c.brand }}
+            />
+          </View>
+        )}
+        {!!notifications.issue && (
+          <ActionButton
+            kind="danger"
+            title={notifications.issue + ' 点击重试'}
+            onPress={notifications.retry}
+            disabled={notifications.busy}
+          />
+        )}
+        {(settings.reminderEnabled || widgetEnabled) && (
+          <>
+            {settings.reminderEnabled &&
+              !notifications.issue &&
+              (readAlarmStatus ? (
+                <NativeReminder revision={notifications.revision} />
+              ) : (
+                <NextReminder settings={settings} />
+              ))}
+            {notifications.exact === false && (
+              <>
+                <Label>系统未允许精确闹钟，定时提醒可能延迟。</Label>
+                <ActionButton title="允许准时提醒" onPress={notifications.openAlarmSettings} />
+              </>
+            )}
+            {notifications.exact === null && (
+              <Label muted>无法读取精确闹钟权限，请在系统“闹钟和提醒”中检查。</Label>
+            )}
+            <Label muted>
+              {smart
+                ? '距上次喝水'
+                : '每天计划 ' +
+                  dailyCount({ ...settings, reminderEnabled: true }) +
+                  ' 次 · 提醒间隔'}
+            </Label>
+            <View style={ui.wrap}>
+              {INTERVAL_OPTIONS.map((m) => (
+                <ActionButton
+                  key={m}
+                  title={m + ' 分'}
+                  kind={settings.reminderInterval === m ? 'main' : 'soft'}
+                  onPress={() => handleChange('reminderInterval', m)}
+                />
+              ))}
+            </View>
+            <View style={ui.row}>
+              <View style={{ flex: 1, gap: 6 }}>
+                <Label muted>勿扰开始</Label>
+                <TimeInput
+                  value={settings.quietStart}
+                  onChange={(v) => handleChange('quietStart', v)}
+                />
+              </View>
+              <View style={{ flex: 1, gap: 6 }}>
+                <Label muted>勿扰结束</Label>
+                <TimeInput
+                  value={settings.quietEnd}
+                  onChange={(v) => handleChange('quietEnd', v)}
+                />
+              </View>
+            </View>
+            <Label muted>{smart ? '提醒落在勿扰时段会顺延。' : ''}起止相同表示全天提醒。</Label>
+            {settings.reminderEnabled && Platform.OS === 'android' && !notifications.issue && (
+              <ActionButton
+                kind="soft"
+                title="重新安排提醒"
+                disabled={notifications.busy}
+                onPress={notifications.repair}
+              />
+            )}
+            {settings.reminderEnabled && (
+              <ActionButton title="10 秒后测试提醒" onPress={notifications.testReminder} />
+            )}
+          </>
+        )}
+      </Card>
+      <Card title="绿洲外观">
+        <View style={ui.row}>
+          {(
+            [
+              ['auto', '自动'],
+              ['day', '白天'],
+              ['night', '夜晚'],
+            ] as const
+          ).map(([mode, title]) => (
+            <ActionButton
+              key={mode}
+              style={ui.flex}
+              title={title}
+              onPress={() => handleChange('lighting', mode)}
+              kind={settings.lighting === mode ? 'main' : 'soft'}
+            />
+          ))}
+        </View>
+        <Label muted>自动模式按手机当地时间在 06:00 和 18:00 切换。</Label>
+        <View style={ui.row}>
+          <Label>轻触反馈</Label>
+          <Switch
+            value={settings.haptics}
+            onValueChange={(v) => handleChange('haptics', v)}
+            trackColor={{ true: c.brand }}
+          />
+        </View>
+      </Card>
+      <Card title="场景动效">
+        <View style={ui.row}>
+          {(
+            [
+              ['off', '静止'],
+              ['soft', '轻柔'],
+              ['natural', '自然'],
+            ] as const
+          ).map(([intensity, title]) => (
+            <ActionButton
+              key={intensity}
+              title={title}
+              style={ui.flex}
+              kind={motion.intensity === intensity ? 'main' : 'soft'}
+              onPress={() => motion.change({ intensity })}
+            />
+          ))}
+        </View>
+        <View style={ui.row}>
+          <Label>动效省电模式</Label>
+          <Switch
+            accessibilityLabel="动效省电模式"
+            value={motion.eco}
+            onValueChange={(eco) => motion.change({ eco })}
+            trackColor={{ true: c.brand }}
+          />
+        </View>
+        <Label muted>
+          {motion.reduced
+            ? '系统已减弱动态效果，绿洲保持静止。'
+            : motion.mode === 'off'
+              ? '场景保持静止，水位照常更新。'
+              : motion.mode === 'eco'
+                ? (motion.systemEco ? '系统省电已开启。' : '') + '仅触摸或记水时短暂播放动效。'
+                : '轻划湖面试试。点首页的全屏图标进入静境，双击空白处退出。'}
+        </Label>
+      </Card>
+      <Card title="本地数据">
+        <Label muted>JSON 备份含饮水记录、伙伴和个人设置，请妥善保管。导入会替换当前数据。</Label>
+        <View style={ui.row}>
+          <ActionButton
+            style={ui.flex}
+            disabled={busy}
+            title="导出备份"
+            onPress={() => backup('export')}
+          />
+          <ActionButton
+            style={ui.flex}
+            disabled={busy}
+            title="导入备份"
+            onPress={() => backup('import')}
+          />
+        </View>
+        <ActionButton
+          kind="link"
+          disabled={busy}
+          title="恢复至上次导入前"
+          onPress={() => backup('rollback')}
+        />
+        <ActionButton kind="danger" title="重置今日记录" onPress={handleResetToday} />
+      </Card>
+      <Label muted style={ui.center}>
+        云上绿洲 · v{Constants.expoConfig?.version}
+      </Label>
+      {editing && (
+        <Modal animationType="slide" visible onRequestClose={() => setEditing(false)}>
+          <Profile close={() => setEditing(false)} />
+        </Modal>
+      )}
+    </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: Spacing.lg, paddingTop: 50 },
-  pageTitle: { fontSize: FontSize.xl, fontWeight: 'bold', color: Colors.textPrimary, marginBottom: Spacing.xl },
-  section: {
-    backgroundColor: Colors.white,
-    borderRadius: 12,
-    padding: Spacing.lg,
-    marginBottom: Spacing.lg,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-  },
-  sectionTitle: { fontSize: FontSize.md, fontWeight: 'bold', color: Colors.textPrimary, marginBottom: Spacing.md },
-  label: { fontSize: FontSize.sm, color: Colors.textSecondary, marginBottom: Spacing.sm, marginTop: Spacing.sm },
-  optionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm },
-  optionBtn: {
-    paddingVertical: Spacing.sm,
-    paddingHorizontal: Spacing.md,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    backgroundColor: Colors.white,
-  },
-  optionActive: { backgroundColor: Colors.primary, borderColor: Colors.primary },
-  optionText: { fontSize: FontSize.sm, color: Colors.textPrimary },
-  optionTextActive: { color: Colors.white, fontWeight: '600' },
-  switchRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  timeRow: { flexDirection: 'row', justifyContent: 'space-between', gap: Spacing.md },
-  timeItem: { flex: 1 },
-  timeInput: {
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    borderRadius: 8,
-    padding: Spacing.sm,
-    fontSize: FontSize.sm,
-    textAlign: 'center',
-  },
-  dangerBtn: {
-    borderWidth: 1,
-    borderColor: Colors.danger,
-    borderRadius: 8,
-    padding: Spacing.md,
-    alignItems: 'center',
-  },
-  dangerText: { color: Colors.danger, fontSize: FontSize.sm, fontWeight: '600' },
-  aboutText: { fontSize: FontSize.sm, color: Colors.textSecondary, marginBottom: Spacing.xs },
-});

@@ -1,5 +1,4 @@
-import React, { useEffect, useRef } from 'react';
-import { Animated, Easing } from 'react-native';
+import React from 'react';
 import { Ellipse, Path, Rect } from 'react-native-svg';
 
 interface WaterProps {
@@ -7,21 +6,6 @@ interface WaterProps {
 }
 
 export default function Water({ progress }: WaterProps) {
-  const rippleAnim = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    const anim = Animated.loop(
-      Animated.timing(rippleAnim, {
-        toValue: 1,
-        duration: 2000,
-        easing: Easing.linear,
-        useNativeDriver: false,
-      })
-    );
-    anim.start();
-    return () => anim.stop();
-  }, []);
-
   const puddleOpacity = progress > 0.2 ? Math.min(1, (progress - 0.2) * 5) : 0;
   const streamOpacity = progress > 0.4 ? Math.min(1, (progress - 0.4) * 5) : 0;
   const waterfallOpacity = progress > 0.7 ? Math.min(1, (progress - 0.7) * 5) : 0;

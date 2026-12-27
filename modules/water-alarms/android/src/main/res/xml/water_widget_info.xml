@@ -1,0 +1,8 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="250dp" android:minHeight="110dp"
+    android:targetCellWidth="4" android:targetCellHeight="2"
+    android:initialLayout="@layout/water_widget"
+    android:previewLayout="@layout/water_widget"
+    android:description="@string/water_widget_description"
+    android:updatePeriodMillis="3600000"
+    android:resizeMode="none" android:widgetCategory="home_screen" />

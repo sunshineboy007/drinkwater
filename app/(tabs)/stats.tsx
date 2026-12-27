@@ -1,174 +1,166 @@
-import React, { useEffect, useState } from 'react';
-import { View, Text, StyleSheet, ScrollView, Dimensions } from 'react-native';
-import { BarChart } from 'react-native-chart-kit';
-import { useDrinkingData } from '../../hooks/useDrinkingData';
-import { Colors, FontSize, Spacing } from '../../constants/theme';
-import { getWeekDatesCorrect, getTodayString } from '../../utils/dateUtils';
+import { useState } from 'react';
+import { Pressable, View } from 'react-native';
+import { useDrinkingData } from '../../hooks/DrinkingProvider';
+import { statistics } from '../../utils/drinking';
+import { localDate, monthDates, shiftDate, weekDates } from '../../utils/dateUtils';
+import { ActionButton, Card, Label, Page, ui, usePalette } from '../../components/UI';
+import { Album } from '../../components/Postcards';
+import { Records } from '../../components/Records';
 
-function getPersona(weekAvg: number, goal: number): { title: string; desc: string; bg: string } {
-  const pct = goal > 0 ? (weekAvg / goal) * 100 : 0;
-  if (pct <= 30) return { title: '沙漠行者 🏜️', desc: '水分严重不足，沙漠在蔓延...', bg: '#FFF3E0' };
-  if (pct <= 60) return { title: '绿洲探索者 🌿', desc: '绿洲初现，继续前进！', bg: '#E8F5E9' };
-  if (pct <= 90) return { title: '雨林使者 🌴', desc: '雨林正在生长，再加把劲！', bg: '#E0F7FA' };
-  return { title: '海洋之心 🌊', desc: '水润满分，你就是水做的！', bg: '#E3F2FD' };
-}
-
-export default function StatsScreen() {
-  const { todayCups, settings, history, streak, refreshHistory } = useDrinkingData();
-  const [weekData, setWeekData] = useState<number[]>([0, 0, 0, 0, 0, 0, 0]);
-
-  useEffect(() => {
-    refreshHistory();
-    buildWeekData();
-  }, [todayCups, history]);
-
-  function buildWeekData() {
-    const weekDates = getWeekDatesCorrect();
-    const today = getTodayString();
-    const data = weekDates.map((date) => {
-      if (date === today) return todayCups;
-      const record = history.find((r) => r.date === date);
-      return record ? record.cups : 0;
-    });
-    setWeekData(data);
+export default function TimeScreen() {
+  const data = useDrinkingData();
+  const c = usePalette();
+  const [selected, select] = useState<string>();
+  const [monthly, setMonthly] = useState(false);
+  const focus = selected && selected <= data.date ? selected : data.date;
+  const { streak, total, week, month } = statistics(data, focus);
+  const period = monthly ? month : week;
+  const first = period.rows[0].date;
+  const last = period.rows[period.rows.length - 1].date;
+  const start = (localDate(first).getDay() + 6) % 7;
+  const next = shiftDate(last, 1);
+  const previous = shiftDate(first, -1);
+  const max = Math.max(1, ...period.rows.map((row) => row.ml));
+  const offset = (key: string) => (monthly ? monthDates(key) : weekDates(key));
+  function move(target: string) {
+    const dates = offset(target);
+    const index = period.rows.findIndex((r) => r.date === focus);
+    const value = dates[Math.min(index, dates.length - 1)];
+    select(value > data.date ? data.date : value);
   }
-
-  const weekTotal = weekData.reduce((a, b) => a + b, 0);
-  const weekAvg = weekTotal / 7;
-  const persona = getPersona(weekAvg, settings.dailyGoal);
-  const todayPct = settings.dailyGoal > 0 ? Math.round((todayCups / settings.dailyGoal) * 100) : 0;
-
-  const barColors = weekData.map((cups, i) => {
-    const isToday = i === (new Date().getDay() + 6) % 7;
-    if (isToday) return Colors.primary;
-    return cups >= settings.dailyGoal ? Colors.primary : '#B0BEC5';
-  });
-
-  const screenWidth = Dimensions.get('window').width - 32;
-
-  const recentHistory = [...history].reverse().slice(0, 14);
-
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Persona card */}
-      <View style={[styles.personaCard, { backgroundColor: persona.bg }]}>
-        <Text style={styles.personaTitle}>{persona.title}</Text>
-        <Text style={styles.personaDesc}>{persona.desc}</Text>
-      </View>
-
-      {/* Stats overview */}
-      <View style={styles.statsRow}>
-        <View style={styles.statCard}>
-          <Text style={styles.statValue}>{todayPct}%</Text>
-          <Text style={styles.statLabel}>今日完成率</Text>
-        </View>
-        <View style={styles.statCard}>
-          <Text style={styles.statValue}>{weekAvg.toFixed(1)}杯</Text>
-          <Text style={styles.statLabel}>本周平均</Text>
-        </View>
-        <View style={styles.statCard}>
-          <Text style={styles.statValue}>{streak}天 🔥</Text>
-          <Text style={styles.statLabel}>连续达标</Text>
-        </View>
-      </View>
-
-      {/* Weekly chart */}
-      <Text style={styles.sectionTitle}>本周喝水量</Text>
-      <View style={styles.chartContainer}>
-        <BarChart
-          data={{
-            labels: ['一', '二', '三', '四', '五', '六', '日'],
-            datasets: [{ data: weekData.map((v) => (v > 0 ? v : 0)) }],
-          }}
-          width={screenWidth}
-          height={200}
-          fromZero
-          chartConfig={{
-            backgroundColor: Colors.white,
-            backgroundGradientFrom: Colors.white,
-            backgroundGradientTo: Colors.white,
-            decimalPlaces: 0,
-            color: (opacity = 1) => `rgba(74, 144, 217, ${opacity})`,
-            labelColor: () => Colors.textSecondary,
-            barPercentage: 0.6,
-          }}
-          style={styles.chart}
+    <Page
+      menu
+      focus={0.435}
+      title="时光"
+      sub={'连续达标 ' + streak + ' 天   ·   累计 ' + total.ml + ' ml'}
+      right={<ActionButton title="今天" onPress={() => select(undefined)} />}
+    >
+      <Album />
+      <View style={ui.row}>
+        <ActionButton
+          title="按周"
+          kind={!monthly ? 'main' : 'soft'}
+          style={ui.flex}
+          onPress={() => setMonthly(false)}
+        />
+        <ActionButton
+          title="按月"
+          kind={monthly ? 'main' : 'soft'}
+          style={ui.flex}
+          onPress={() => setMonthly(true)}
         />
       </View>
-
-      {/* History */}
-      <Text style={styles.sectionTitle}>最近记录</Text>
-      {recentHistory.length === 0 ? (
-        <Text style={styles.emptyText}>暂无历史记录</Text>
-      ) : (
-        recentHistory.map((record, i) => (
-          <View key={i} style={styles.historyRow}>
-            <Text style={styles.historyDate}>{record.date}</Text>
-            <Text style={styles.historyCups}>{record.cups}杯</Text>
-            <Text style={styles.historyGoal}>{record.goalMet ? '✅' : '❌'}</Text>
-          </View>
-        ))
-      )}
-    </ScrollView>
+      <Card>
+        <View style={ui.row}>
+          <ActionButton title="‹" onPress={() => move(previous)} style={{ width: 46 }} />
+          <Label bold size={16} style={{ flex: 1, textAlign: 'center' }}>
+            {monthly ? first.slice(0, 7) : first + ' 至 ' + last.slice(5)}
+          </Label>
+          <ActionButton
+            title="›"
+            onPress={() => move(next)}
+            disabled={next > data.date}
+            style={{ width: 46 }}
+          />
+        </View>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+          {Array.from('一二三四五六日').map((day) => (
+            <Label
+              key={day}
+              muted
+              style={{ width: '14.28%', textAlign: 'center', marginBottom: 6 }}
+            >
+              {day}
+            </Label>
+          ))}
+          {start > 0 && <View style={{ width: `${start * 14.28}%` }} />}
+          {period.rows.map((row) => {
+            const future = row.date > data.date;
+            const active = focus === row.date;
+            return (
+              <Pressable
+                key={row.date}
+                disabled={future}
+                accessibilityRole="button"
+                accessibilityLabel={
+                  row.date + (future ? ' 未到' : ' ' + row.ml + ' ml' + (row.met ? ' 已达标' : ''))
+                }
+                onPress={() => select(row.date)}
+                style={{
+                  width: '14.28%',
+                  paddingVertical: 5,
+                  alignItems: 'center',
+                  gap: 4,
+                  borderRadius: 14,
+                  backgroundColor: active ? c.tint : 'transparent',
+                  opacity: future ? 0.38 : 1,
+                }}
+              >
+                {!monthly && (
+                  <View
+                    style={{
+                      height: 75,
+                      width: 14,
+                      justifyContent: 'flex-end',
+                      borderRadius: 9,
+                      backgroundColor: c.bg,
+                    }}
+                  >
+                    {!future && row.ml > 0 && (
+                      <View
+                        style={{
+                          height: Math.max(3, (75 * row.ml) / max),
+                          borderRadius: 9,
+                          backgroundColor: row.met ? c.brand : c.accent,
+                        }}
+                      />
+                    )}
+                  </View>
+                )}
+                <Label bold={active} color={active ? c.brand : c.ink}>
+                  {Number(row.date.slice(-2))}
+                </Label>
+                <View
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: 5,
+                    backgroundColor: future
+                      ? 'transparent'
+                      : row.met
+                        ? c.brand
+                        : row.ml || row.unknown
+                          ? c.accent
+                          : c.line,
+                  }}
+                />
+              </Pressable>
+            );
+          })}
+        </View>
+        <View style={ui.wrap}>
+          <Label color={c.brand} bold>
+            ● 达标
+          </Label>
+          <Label muted>
+            <Label color={c.accent}>●</Label> 未达标
+          </Label>
+          <Label muted>
+            <Label color={c.line}>●</Label> 无记录
+          </Label>
+        </View>
+        <Label bold size={16}>
+          {monthly ? '月' : '周'}合计 {period.ml} ml
+        </Label>
+        <Label muted>
+          日均 {Math.round(period.avg)} ml · 达标 {period.met} 天
+        </Label>
+        {total.unknown > 0 && (
+          <Label muted>旧记录有 {total.unknown} 杯容量未知。总量和日均只计已知毫升数。</Label>
+        )}
+      </Card>
+      <Records key={focus} date={focus} />
+    </Page>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: Colors.background },
-  content: { padding: Spacing.lg, paddingTop: 50 },
-  personaCard: {
-    padding: Spacing.xl,
-    borderRadius: 16,
-    marginBottom: Spacing.lg,
-    alignItems: 'center',
-  },
-  personaTitle: { fontSize: FontSize.xl, fontWeight: 'bold', color: Colors.textPrimary },
-  personaDesc: { fontSize: FontSize.sm, color: Colors.textSecondary, marginTop: Spacing.xs },
-  statsRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: Spacing.lg },
-  statCard: {
-    flex: 1,
-    backgroundColor: Colors.white,
-    padding: Spacing.md,
-    borderRadius: 12,
-    alignItems: 'center',
-    marginHorizontal: Spacing.xs,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-  },
-  statValue: { fontSize: FontSize.lg, fontWeight: 'bold', color: Colors.textPrimary },
-  statLabel: { fontSize: FontSize.xs, color: Colors.textSecondary, marginTop: Spacing.xs },
-  sectionTitle: {
-    fontSize: FontSize.md,
-    fontWeight: 'bold',
-    color: Colors.textPrimary,
-    marginBottom: Spacing.md,
-  },
-  chartContainer: {
-    backgroundColor: Colors.white,
-    borderRadius: 12,
-    padding: Spacing.sm,
-    marginBottom: Spacing.lg,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
-  },
-  chart: { borderRadius: 12 },
-  historyRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: Colors.white,
-    padding: Spacing.md,
-    borderRadius: 8,
-    marginBottom: Spacing.xs,
-  },
-  historyDate: { fontSize: FontSize.sm, color: Colors.textSecondary, flex: 1 },
-  historyCups: { fontSize: FontSize.sm, color: Colors.textPrimary, fontWeight: '600', marginRight: Spacing.md },
-  historyGoal: { fontSize: FontSize.md },
-  emptyText: { fontSize: FontSize.sm, color: Colors.textSecondary, textAlign: 'center', marginTop: Spacing.xl },
-});

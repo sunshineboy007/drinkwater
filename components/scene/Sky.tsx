@@ -14,7 +14,7 @@ export default function Sky({ progress }: SkyProps) {
     ? lerpColor('#FFD98E', '#B0D4F1', progress / 0.4)
     : lerpColor('#B0D4F1', '#7BC8A4', (progress - 0.4) / 0.6);
 
-  const sunOpacity = progress < 0.2 ? 1 - progress * 4 : Math.max(0, 1 - (progress - 0.2) * 2);
+  const sunOpacity = Math.max(0, 1 - progress / 0.7);
   const cloudOpacity = progress > 0.3 ? Math.min(1, (progress - 0.3) * 3) : 0;
 
   return (

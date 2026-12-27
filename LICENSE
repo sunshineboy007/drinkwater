@@ -1,21 +1,31 @@
-The MIT License (MIT)
+云上绿洲 · 喝水 — 非商业使用许可
+Source available for non-commercial use only
 
-Copyright (c) 2015-present 650 Industries, Inc. (aka Expo)
+一、适用范围
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+自 V1.7.4 起，本许可适用于本项目权利人有权授权的原创代码、文档、美术素材及其在应用中的组合，包括源代码和编译后的应用。各权利人保留未明确授予的权利。
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+二、允许的使用
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+在遵守本许可的前提下，你可以免费查看、学习、运行、复制、修改、编译和分享本项目及其修改版，仅限非商业目的。个人日常使用、非商业研究和非营利的技术交流均可。
+
+三、禁止商业化
+
+未经相关权利人事先书面许可，不得将本项目或其受本许可约束的部分、修改版、衍生版本用于商业目的。禁止行为包括但不限于：
+
+- 出售源码、安装包、插画或修改版，付费上架或提供付费下载。
+- 通过广告、内购、订阅、会员或其他方式变现。
+- 将代码或素材纳入商业产品、收费服务、商业推广或有偿交付项目。
+- 换名、换皮、重新打包或拆分后进行上述商业使用。
+
+四、分享与修改
+
+分享原版或修改版时，应保留原有版权声明、本许可全文以及适用的第三方许可声明，注明项目来源 https://github.com/sunshineboy007/drinkwater 。修改版应标明已经修改，并对其中受本许可约束的内容保留非商业使用限制。
+
+五、第三方内容和历史版本
+
+Expo 模板的 MIT 许可及版权声明见 LICENSE-Expo.txt。第三方代码、依赖、字体和素材按各自的许可使用。本许可不限制第三方许可已授予的权利，也不追溯改变此前版本已授予的许可。
+
+六、免责声明
+
+本项目按现状提供，不承诺适合特定用途或没有错误。在适用法律允许的范围内，权利人及贡献者不承担因使用本项目而产生的损失。

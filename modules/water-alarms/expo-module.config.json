@@ -1,0 +1,9 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": [
+      "expo.modules.wateralarms.WaterAlarmsModule",
+      "expo.modules.wateralarms.PostcardAlbumModule"
+    ]
+  }
+}

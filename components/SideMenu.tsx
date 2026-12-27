@@ -1,0 +1,196 @@
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import {
+  BackHandler,
+  type DrawerLayoutAndroid,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { usePathname, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useDrinkingData } from '../hooks/DrinkingProvider';
+import { companionDays } from '../utils/ecology';
+import { Banner, Portrait } from './Lagoon';
+
+// The web renderer has no native Android drawer export.
+const NativeDrawer =
+  Platform.OS === 'android'
+    ? (require('react-native') as typeof import('react-native')).DrawerLayoutAndroid
+    : null;
+const OpenMenu = createContext<() => void>(() => {});
+export const DrawerVisible = createContext(false);
+export const destinations = [
+  { name: 'index', path: '/', label: '绿洲', icon: 'leaf-outline' },
+  { name: 'stats', path: '/stats', label: '时光', icon: 'bar-chart-outline' },
+  { name: 'guide', path: '/guide', label: '图鉴', icon: 'book-outline' },
+  { name: 'settings', path: '/settings', label: '我的', icon: 'settings-outline' },
+] as const;
+
+export function MenuButton() {
+  const open = useContext(OpenMenu);
+  return (
+    <Pressable
+      accessibilityLabel="打开菜单"
+      accessibilityRole="button"
+      onPress={open}
+      style={({ pressed }) => [styles.button, { opacity: pressed ? 0.65 : 1 }]}
+    >
+      <Ionicons name="menu" size={30} color="white" style={styles.shadow} />
+    </Pressable>
+  );
+}
+
+function MenuContent({ close }: { close: () => void }) {
+  const { world, date, night } = useDrinkingData();
+  const insets = useSafeAreaInsets();
+  const path = usePathname();
+  const router = useRouter();
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: night ? '#102D40' : '#206A62' }}
+      contentContainerStyle={{ paddingBottom: insets.bottom + 18 }}
+    >
+      <View
+        style={{ paddingTop: insets.top + 22, paddingBottom: 25, alignItems: 'center', gap: 8 }}
+      >
+        <Banner focus={0.248} />
+        <Pressable
+          accessibilityLabel="关闭菜单"
+          accessibilityRole="button"
+          onPress={close}
+          style={[styles.button, { position: 'absolute', top: insets.top + 1, right: 2 }]}
+        >
+          <Ionicons name="close" size={23} color="white" style={styles.shadow} />
+        </Pressable>
+        <View style={styles.avatar}>
+          <Portrait size={70} />
+        </View>
+        <Text numberOfLines={1} style={[styles.shadow, styles.name]}>
+          {world?.name}
+        </Text>
+        {world && (
+          <Text style={[styles.shadow, { fontSize: 14, color: 'white' }]}>
+            相伴第 {companionDays(world.created, date)} 天
+          </Text>
+        )}
+      </View>
+      <View style={{ paddingHorizontal: 13, paddingTop: 20, gap: 8 }}>
+        {destinations.map((item) => {
+          const here = path === item.path;
+          const tint = here ? '#B6FFE5' : '#FAFFFB';
+          return (
+            <Pressable
+              key={item.name}
+              accessibilityLabel={item.label}
+              accessibilityRole="button"
+              accessibilityState={{ selected: here }}
+              onPress={() => {
+                close();
+                if (!here) router.navigate(item.path);
+              }}
+              style={({ pressed }) => [
+                styles.row,
+                { backgroundColor: pressed ? '#FFFFFF30' : here ? '#FFFFFF1C' : 'transparent' },
+              ]}
+            >
+              <Ionicons name={item.icon} color={tint} size={23} />
+              <Text
+                style={{ fontSize: 17, color: tint, fontWeight: here ? '700' : '500', flex: 1 }}
+              >
+                {item.label}
+              </Text>
+              {here && (
+                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: tint }} />
+              )}
+            </Pressable>
+          );
+        })}
+      </View>
+    </ScrollView>
+  );
+}
+
+export function SideMenu({ children }: React.PropsWithChildren) {
+  const ref = useRef<DrawerLayoutAndroid>(null);
+  const [visible, setVisible] = useState(false);
+  const { width } = useWindowDimensions();
+  const drawerWidth = Math.min(314, Math.max(206, Math.round(width * 0.62)), width * 0.85);
+
+  function open() {
+    if (NativeDrawer) ref.current?.openDrawer();
+    else setVisible(true);
+  }
+  function close() {
+    if (NativeDrawer) ref.current?.closeDrawer();
+    else setVisible(false);
+  }
+  useEffect(() => {
+    if (!NativeDrawer || !visible) return;
+    const back = BackHandler.addEventListener('hardwareBackPress', () => {
+      ref.current?.closeDrawer();
+      return true;
+    });
+    return () => back.remove();
+  }, [visible]);
+  return (
+    <OpenMenu.Provider value={open}>
+      <DrawerVisible.Provider value={visible}>
+        {NativeDrawer ? (
+          <NativeDrawer
+            ref={ref}
+            drawerWidth={drawerWidth}
+            drawerPosition="left"
+            onDrawerOpen={() => setVisible(true)}
+            onDrawerClose={() => setVisible(false)}
+            renderNavigationView={() => <MenuContent close={close} />}
+          >
+            {children}
+          </NativeDrawer>
+        ) : (
+          <>
+            {children}
+            {visible && (
+              <Modal transparent animationType="fade" onRequestClose={close}>
+                <View style={{ flex: 1, flexDirection: 'row', backgroundColor: '#0009' }}>
+                  <View style={{ width: drawerWidth }}>
+                    <MenuContent close={close} />
+                  </View>
+                  <Pressable accessibilityLabel="收起菜单" style={{ flex: 1 }} onPress={close} />
+                </View>
+              </Modal>
+            )}
+          </>
+        )}
+      </DrawerVisible.Provider>
+    </OpenMenu.Provider>
+  );
+}
+const styles = StyleSheet.create({
+  button: { width: 46, height: 46, alignItems: 'center', justifyContent: 'center' },
+  shadow: {
+    textShadowColor: '#001829',
+    textShadowRadius: 6,
+    textShadowOffset: { width: 0, height: 1 },
+  },
+  name: { fontSize: 20, fontWeight: '700', color: 'white', maxWidth: '88%' },
+  avatar: {
+    borderRadius: 40,
+    borderWidth: 2,
+    borderColor: '#E4FFFADA',
+    backgroundColor: '#194962',
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 55,
+    paddingHorizontal: 18,
+    gap: 19,
+    borderRadius: 15,
+  },
+});

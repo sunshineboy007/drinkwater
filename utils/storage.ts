@@ -1,88 +1,207 @@
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { DailyRecord, UserSettings, DEFAULT_SETTINGS } from '../types';
-import { getTodayString } from './dateUtils';
+import { mergeTaps, widgetSnapshot, type WidgetBridge } from './widget';
+import type { DrinkingState } from '../types';
+import { clockTime, getTodayString } from './dateUtils';
+import { applyAction, migrate, upgrade, readState, type Action } from './drinking';
 
-const KEYS = {
-  TODAY_CUPS: 'today_cups',
-  TODAY_DATE: 'today_date',
-  HISTORY: 'drink_history',
-  SETTINGS: 'user_settings',
-  STREAK: 'streak_count',
-};
+// Keep the V1.0.2 key for upgrades. The embedded schema version identifies the format.
+const ORIGINAL = 'drinkwater:before-ml';
+const BEFORE_IMPORT = 'drinkwater:before-import';
+const KEY = 'drinkwater:v2';
+const BACKUP = 'drinkwater:previous';
+const PRESERVED = 'drinkwater:before-recovery';
+const LEGACY_KEYS = ['today_date', 'today_cups', 'user_settings', 'drink_history', 'streak_count'];
 
-export async function getTodayCups(): Promise<number> {
-  const val = await AsyncStorage.getItem(KEYS.TODAY_CUPS);
-  return val ? parseInt(val, 10) : 0;
+interface Storage {
+  multiGet(keys: string[]): Promise<readonly (readonly [string, string | null])[]>;
+  setItem(key: string, value: string): Promise<void>;
 }
 
-export async function setTodayCups(cups: number): Promise<void> {
-  await AsyncStorage.setItem(KEYS.TODAY_CUPS, String(cups));
+export class LoadProblem extends Error {
+  constructor(
+    readonly kind: 'version' | 'corrupt',
+    readonly backupDate?: string,
+  ) {
+    super(kind === 'version' ? '数据版本不兼容' : '无法解析饮水记录');
+  }
 }
 
-export async function getTodayDate(): Promise<string> {
-  const val = await AsyncStorage.getItem(KEYS.TODAY_DATE);
-  return val || '';
+function decode(raw: string) {
+  const value = JSON.parse(raw);
+  if (value?.version === 2) return upgrade(value);
+  if (value?.version != null && value.version !== 3) throw new LoadProblem('version');
+  return readState(value);
 }
 
-export async function setTodayDate(date: string): Promise<void> {
-  await AsyncStorage.setItem(KEYS.TODAY_DATE, date);
+export function parseBackup(raw: string) {
+  const json = JSON.parse(raw);
+  // Accept a portable snapshot or the raw recovery export from 1.0.2.
+  if (typeof json?.[KEY] === 'string') return decode(json[KEY]);
+  return decode(raw);
 }
 
-export async function getHistory(): Promise<DailyRecord[]> {
-  const val = await AsyncStorage.getItem(KEYS.HISTORY);
-  return val ? JSON.parse(val) : [];
+function validBackup(raw: string | null) {
+  if (raw === null) return;
+  try {
+    return decode(raw);
+  } catch {
+    return;
+  }
 }
 
-export async function setHistory(history: DailyRecord[]): Promise<void> {
-  const trimmed = history.slice(-30);
-  await AsyncStorage.setItem(KEYS.HISTORY, JSON.stringify(trimmed));
-}
+export function createStore(
+  storage: Storage,
+  today: (date?: Date) => string = getTodayString,
+  widget?: WidgetBridge,
+) {
+  let current: DrinkingState | undefined;
+  let queue = Promise.resolve();
+  let failedSource: string | undefined;
 
-export async function getSettings(): Promise<UserSettings> {
-  const val = await AsyncStorage.getItem(KEYS.SETTINGS);
-  return val ? { ...DEFAULT_SETTINGS, ...JSON.parse(val) } : DEFAULT_SETTINGS;
-}
-
-export async function setSettings(settings: UserSettings): Promise<void> {
-  await AsyncStorage.setItem(KEYS.SETTINGS, JSON.stringify(settings));
-}
-
-export async function getStreak(): Promise<number> {
-  const val = await AsyncStorage.getItem(KEYS.STREAK);
-  return val ? parseInt(val, 10) : 0;
-}
-
-export async function setStreak(streak: number): Promise<void> {
-  await AsyncStorage.setItem(KEYS.STREAK, String(streak));
-}
-
-export async function resetTodayData(): Promise<void> {
-  await AsyncStorage.multiRemove([KEYS.TODAY_CUPS, KEYS.TODAY_DATE]);
-}
-
-export async function initDailyReset(): Promise<number> {
-  const savedDate = await getTodayDate();
-  const today = getTodayString();
-
-  if (savedDate !== today) {
-    const yesterdayCups = await getTodayCups();
-    const settings = await getSettings();
-    const streak = await getStreak();
-
-    if (savedDate) {
-      const history = await getHistory();
-      const goalMet = yesterdayCups >= settings.dailyGoal;
-      history.push({ date: savedDate, cups: yesterdayCups, goalMet });
-      await setHistory(history);
-
-      const newStreak = goalMet ? streak + 1 : 0;
-      await setStreak(newStreak);
-    }
-
-    await setTodayCups(0);
-    await setTodayDate(today);
-    return 0;
+  function enqueue<T>(task: () => Promise<T>) {
+    const operation = queue.then(task);
+    queue = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+    return operation;
   }
 
-  return await getTodayCups();
+  async function read(keys: string[]) {
+    const values = Object.fromEntries(await storage.multiGet(keys));
+    if (keys.some((key) => !(key in values))) throw new Error('未能完整读取本地存储');
+    return Object.fromEntries(keys.map((key) => [key, values[key]]));
+  }
+
+  async function load(date: string) {
+    failedSource = undefined;
+    const raw = await read([KEY, BACKUP]);
+    const legacy = raw[KEY] === null ? await read(LEGACY_KEYS) : undefined;
+    const backup = validBackup(raw[BACKUP]);
+    try {
+      const state = legacy ? migrate(legacy, date) : decode(raw[KEY]!);
+      // A failed first migration can leave just its seed. Only retry when it
+      // matches the legacy source exactly, otherwise offer manual recovery.
+      if (legacy && raw[BACKUP] !== null && JSON.stringify(backup) !== JSON.stringify(state)) {
+        throw new Error('主记录缺失');
+      }
+      const migrating = legacy || JSON.parse(raw[KEY]!).version === 2;
+      const original = legacy
+        ? Object.values(legacy).some((v) => v !== null)
+          ? JSON.stringify(legacy)
+          : null
+        : migrating
+          ? raw[KEY]
+          : null;
+      return { state, migrated: !!migrating, seedBackup: !backup, original };
+    } catch (error) {
+      if (error instanceof LoadProblem) throw error;
+      failedSource = JSON.stringify({ ...raw, ...legacy });
+      throw new LoadProblem('corrupt', backup?.date);
+    }
+  }
+
+  async function publishWidget(next: DrinkingState, through = '') {
+    if (!widget) return;
+    try {
+      await widget.syncWidget(widgetSnapshot(next), through);
+    } catch (error) {
+      // Primary data is committed. Keep its cursor and retry on the next sync.
+      console.warn('小组件将在下次同步时刷新', error);
+    }
+  }
+
+  async function pending() {
+    return widget ? JSON.parse(await widget.widgetPending()) : [];
+  }
+
+  function dispatch(action: Action) {
+    // Capture the date of the tap even when a previous write spans midnight.
+    const tap = new Date();
+    const now = clockTime(tap);
+    const date = today(tap);
+    return enqueue(async () => {
+      const { state, migrated, seedBackup, original } = current
+        ? { state: current, migrated: false, seedBackup: false, original: null }
+        : await load(date);
+      const taps = await pending();
+      const merged = mergeTaps(state, taps);
+      const next = applyAction(merged, date, action, now);
+      if (original) await storage.setItem(ORIGINAL, original);
+      // Keep the last validated state before replacing the primary snapshot.
+      if (seedBackup || migrated || next !== state) {
+        await storage.setItem(BACKUP, JSON.stringify(state));
+      }
+      if (migrated || next !== state) await storage.setItem(KEY, JSON.stringify(next));
+      current = next;
+      failedSource = undefined;
+      await publishWidget(next, taps[taps.length - 1]?.key);
+      return next;
+    });
+  }
+
+  function recover(mode: 'restore' | 'restart') {
+    return enqueue(async () => {
+      if (!failedSource || current) throw new Error('请先重新读取本地数据');
+      const keys = Object.keys(JSON.parse(failedSource));
+      const raw = await read(keys);
+      if (JSON.stringify(raw) !== failedSource) throw new Error('本地数据已变化，请重试');
+      const date = today();
+      const base = mode === 'restore' ? validBackup(raw[BACKUP]) : migrate({}, date);
+      if (!base) throw new Error('没有可用备份');
+      const taps = await pending();
+      const next = applyAction(mergeTaps(base, taps), date, { type: 'check' });
+      // If preserving the damaged data fails, leave the original untouched.
+      await storage.setItem(PRESERVED, failedSource);
+      await storage.setItem(KEY, JSON.stringify(next));
+      // The primary write has committed. A full disk must not report it as lost.
+      if (mode === 'restart') {
+        try {
+          await storage.setItem(BACKUP, JSON.stringify(next));
+        } catch {
+          console.warn('下次保存时将重新建立备份');
+        }
+      }
+      current = next;
+      failedSource = undefined;
+      await publishWidget(next, taps[taps.length - 1]?.key);
+      return next;
+    });
+  }
+
+  function exportRaw() {
+    return enqueue(async () =>
+      JSON.stringify(await read([KEY, BACKUP, PRESERVED, ...LEGACY_KEYS]), null, 2),
+    );
+  }
+
+  function exportBackup() {
+    return enqueue(async () => {
+      if (!current) throw Error('尚未加载');
+      const taps = await pending();
+      return JSON.stringify(applyAction(mergeTaps(current, taps), today(), { type: 'check' }));
+    });
+  }
+
+  function importBackup(raw?: string) {
+    return enqueue(async () => {
+      if (!current) throw Error('尚未加载');
+      const source = raw ?? (await read([BEFORE_IMPORT]))[BEFORE_IMPORT];
+      if (!source) throw Error('还没有导入前的副本');
+      const next = applyAction(parseBackup(source), today(), { type: 'check' });
+      const taps = await pending();
+      const previous = JSON.stringify(
+        applyAction(mergeTaps(current, taps), today(), { type: 'check' }),
+      );
+      // A failed native acknowledgement must not reapply pre-import taps.
+      if (taps.length) next.widgetCursor = taps[taps.length - 1].key;
+      await storage.setItem(BACKUP, previous);
+      if (raw !== undefined) await storage.setItem(BEFORE_IMPORT, previous);
+      await storage.setItem(KEY, JSON.stringify(next));
+      current = next;
+      await publishWidget(next, taps[taps.length - 1]?.key);
+      return next;
+    });
+  }
+
+  return { dispatch, recover, exportRaw, exportBackup, importBackup };
 }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Rect, Ellipse, Polygon, Line } from 'react-native-svg';
+import { Rect, Ellipse, Polygon, Line, G } from 'react-native-svg';
 
 interface VegetationProps {
   progress: number;
@@ -20,7 +20,7 @@ function Tree({ x, baseY, height }: { x: number; baseY: number; height: number }
 }
 
 export default function Vegetation({ progress }: VegetationProps) {
-  const cactusOpacity = progress < 0.15 ? 1 - progress * 5 : Math.max(0, 1 - (progress - 0.15) * 10);
+  const cactusOpacity = Math.max(0, 1 - progress / 0.25);
   const grassOpacity = progress > 0.1 ? Math.min(1, (progress - 0.1) * 5) : 0;
   const bushOpacity = progress > 0.25 ? Math.min(1, (progress - 0.25) * 5) : 0;
   const tree1Opacity = progress > 0.35 ? Math.min(1, (progress - 0.35) * 10) : 0;
@@ -68,10 +68,10 @@ export default function Vegetation({ progress }: VegetationProps) {
         </>
       )}
 
-      {tree1Opacity > 0.01 && <Tree x={80} baseY={270} height={90} />}
-      {tree2Opacity > 0.01 && <Tree x={200} baseY={268} height={100} />}
-      {tree3Opacity > 0.01 && <Tree x={140} baseY={272} height={85} />}
-      {tree4Opacity > 0.01 && <Tree x={280} baseY={270} height={95} />}
+      {tree1Opacity > 0.01 && <G opacity={tree1Opacity}><Tree x={80} baseY={270} height={90} /></G>}
+      {tree2Opacity > 0.01 && <G opacity={tree2Opacity}><Tree x={200} baseY={268} height={100} /></G>}
+      {tree3Opacity > 0.01 && <G opacity={tree3Opacity}><Tree x={140} baseY={272} height={85} /></G>}
+      {tree4Opacity > 0.01 && <G opacity={tree4Opacity}><Tree x={280} baseY={270} height={95} /></G>}
     </>
   );
 }

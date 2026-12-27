@@ -1,18 +1,34 @@
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useDrinkingData } from '../hooks/useDrinkingData';
-import { useNotifications } from '../hooks/useNotifications';
+import { DrinkingProvider, useDrinkingData } from '../hooks/DrinkingProvider';
+import { Profile } from '../components/Profile';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { MotionProvider } from '../hooks/Motion';
 
-export default function RootLayout() {
-  const { settings } = useDrinkingData();
-  useNotifications(settings);
-
+function Routes() {
+  const { world } = useDrinkingData();
   return (
     <>
-      <StatusBar style="dark" />
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(tabs)" />
-      </Stack>
+      <StatusBar style="light" />
+      {world ? (
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="(tabs)" />
+        </Stack>
+      ) : (
+        <Profile />
+      )}
     </>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <MotionProvider>
+        <DrinkingProvider>
+          <Routes />
+        </DrinkingProvider>
+      </MotionProvider>
+    </GestureHandlerRootView>
   );
 }

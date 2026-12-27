@@ -2,29 +2,38 @@
   "expo": {
     "name": "喝水",
     "slug": "drinkwater",
-    "version": "1.0.0",
+    "version": "1.7.4",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/oasis.png",
     "userInterfaceStyle": "light",
     "scheme": "drinkwater",
     "ios": {
       "supportsTablet": true
     },
     "android": {
+      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"],
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#FEF7E6",
+        "foregroundImage": "./assets/mark.png",
+        "monochromeImage": "./assets/mono.png"
       },
       "package": "com.drinkwater.app"
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/oasis.png"
     },
     "plugins": [
       "expo-router",
-      "expo-font"
+      "expo-font",
+      "expo-notifications",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/mark.png",
+          "imageWidth": 200,
+          "backgroundColor": "#FEF7E6"
+        }
+      ]
     ],
     "extra": {
       "router": {},

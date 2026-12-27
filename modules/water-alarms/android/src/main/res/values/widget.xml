@@ -1,0 +1,5 @@
+<resources>
+  <string name="water_widget_title">云上绿洲 · 喝水</string>
+  <string name="water_widget_description">在桌面记一杯、撤销和查看喝水提醒</string>
+  <string name="water_widget_loading">云上绿洲 · 轻点记一杯</string>
+</resources>

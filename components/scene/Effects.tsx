@@ -1,5 +1,5 @@
 import React from 'react';
-import { Ellipse, Path, Polygon } from 'react-native-svg';
+import { Ellipse, Path, Polygon, G } from 'react-native-svg';
 
 interface EffectsProps {
   progress: number;
@@ -34,18 +34,18 @@ export default function Effects({ progress }: EffectsProps) {
   return (
     <>
       {birdOpacity > 0.01 && (
-        <>
+        <G opacity={birdOpacity}>
           <Bird x={50} y={80} />
           <Bird x={120} y={65} />
           <Bird x={200} y={90} />
-        </>
+        </G>
       )}
 
       {butterflyOpacity > 0.01 && (
-        <>
+        <G opacity={butterflyOpacity}>
           <Butterfly x={150} y={160} />
           <Butterfly x={230} y={140} />
-        </>
+        </G>
       )}
 
       {sunRaysOpacity > 0.01 && (

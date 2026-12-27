@@ -1,44 +1,46 @@
-export function getTodayString(): string {
-  const d = new Date();
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+export function localDate(value: string): Date {
+  const [year, month, day] = value.split('-').map(Number);
+  const date = new Date(year, month - 1, day, 12);
+  if (getTodayString(date) !== value) throw new Error('无效日期');
+  return date;
 }
 
-export function isSameDay(date1: string, date2: string): boolean {
-  return date1 === date2;
+export function getTodayString(d = new Date()): string {
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0'),
+  ].join('-');
 }
 
-export function getWeekdayName(dateStr?: string): string {
-  const days = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
-  const d = dateStr ? new Date(dateStr) : new Date();
-  return days[d.getDay()];
+export function shiftDate(value: string, days: number): string {
+  const date = localDate(value);
+  date.setDate(date.getDate() + days);
+  return getTodayString(date);
 }
 
-export function formatDateChinese(dateStr?: string): string {
-  const d = dateStr ? new Date(dateStr) : new Date();
-  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 ${getWeekdayName(dateStr)}`;
+export function untilMidnight(now = new Date()): number {
+  const next = new Date(now);
+  next.setHours(24, 0, 0, 0);
+  return next.getTime() - now.getTime();
 }
 
-function formatDateShort(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+export function formatDateChinese(value: string): string {
+  const d = localDate(value);
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 星期${'日一二三四五六'[d.getDay()]}`;
 }
 
-export function getWeekDatesCorrect(): string[] {
-  const dates: string[] = [];
-  const today = new Date();
-  const dayOfWeek = today.getDay();
-  const mondayOffset = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
-  const monday = new Date(today);
-  monday.setDate(today.getDate() - mondayOffset);
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(monday);
-    d.setDate(monday.getDate() + i);
-    dates.push(formatDateShort(d));
-  }
-  return dates;
+export function weekDates(today: string): string[] {
+  const index = (localDate(today).getDay() + 6) % 7;
+  return Array.from({ length: 7 }, (_, i) => shiftDate(today, i - index));
+}
+
+export function clockTime(date = new Date()) {
+  return [date.getHours(), date.getMinutes()].map((v) => String(v).padStart(2, '0')).join(':');
+}
+
+export function monthDates(value: string) {
+  const date = localDate(value);
+  const length = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  return Array.from({ length }, (_, i) => value.slice(0, 8) + String(i + 1).padStart(2, '0'));
 }
