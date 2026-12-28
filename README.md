@@ -13,7 +13,11 @@
   <a href="https://github.com/sunshineboy007/YinShan/issues">反馈问题</a>
 </p>
 
-<p align="center">无需注册　｜　离线记水　｜　源码公开，仅限非商业使用</p>
+<p align="center">无需注册　｜　离线记水　｜　<a href="LICENSE"><strong>源码公开，仅限非商业使用</strong></a></p>
+
+**未经权利人事先书面许可，禁止用于商业用途。**
+
+不得出售源码或安装包、付费上架、接入广告或内购变现，也不得用于商业产品或有偿交付。修改、换名或重新打包后仍须遵守[非商业使用许可](LICENSE)。
 
 ![饮山日景，从左至右为我的、饮山记、山野图鉴和喝水提醒](docs/preview/day.png)
 
@@ -84,6 +88,6 @@ GitHub 发布包使用 `com.drinkwater.app.preview`。源码默认配置为 `com
 
 ## 使用许可
 
-自 v1.7.4 起，原创代码、文档和美术素材遵循[非商业使用许可](LICENSE)。欢迎个人使用、学习、修改和非商业分享。未经书面授权，禁止售卖、广告变现、付费上架或集成到商业产品。分享时请保留来源、版权和许可声明，修改版需注明改动。
+自 v1.7.4 起，原创代码、文档和美术素材遵循[非商业使用许可](LICENSE)。欢迎个人使用、学习、修改和非商业分享。分享时请保留来源、版权和许可声明，修改版需注明改动。
 
 第三方内容保留各自的许可，详见 [Expo 模板](LICENSE-Expo.txt)、[山间声音来源](assets/audio/SOURCES.md)和[马善政字体许可](assets/journal/MaShanZheng-OFL.txt)。
