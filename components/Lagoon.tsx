@@ -13,6 +13,8 @@ import Svg, {
 } from 'react-native-svg';
 import { useDrinkingData } from '../hooks/DrinkingProvider';
 
+import ClimatePlate from './ClimatePlate';
+import type { Atmosphere } from '../utils/environment';
 import { dayPerches } from '../utils/dayFlight';
 
 const sunlight = require('../assets/oasis-day.png');
@@ -36,14 +38,17 @@ export function Pond({
   height,
   stage,
   animateDay = false,
+  scene,
 }: {
   width: number;
   height: number;
   stage: number;
   animateDay?: boolean;
+  scene?: Atmosphere;
 }) {
-  const source = useArtwork();
-  const { night } = useDrinkingData();
+  const data = useDrinkingData();
+  const night = scene ? scene.phase === 'night' : data.night;
+  const source = night ? moonlight : sunlight;
   const frame = artFrame(width, height);
   const deep = night ? '#001C34' : '#003747';
   return (
@@ -59,6 +64,7 @@ export function Pond({
           fadeDuration={0}
           resizeMode="contain"
         />
+        {scene && <ClimatePlate scene={scene} width={frame.width} />}
         {height > frame.height && (
           <View style={{ position: 'absolute', bottom: -1, width: '100%', height: '14%' }}>
             <Svg width="100%" height="100%">
@@ -72,7 +78,7 @@ export function Pond({
             </Svg>
           </View>
         )}
-        {stage > 0 && (night || !animateDay) && (
+        {stage > 0 && (scene?.cloud ?? 0) < 0.73 && (night || !animateDay) && (
           <Svg style={StyleSheet.absoluteFill} width="100%" height="100%" viewBox="0 0 899 1750">
             <Defs>
               <RadialGradient id="lantern" cx="50%" cy="50%" rx="50%" ry="50%">

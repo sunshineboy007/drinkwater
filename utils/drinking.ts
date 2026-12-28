@@ -327,7 +327,7 @@ export function applyAction(
   }
 }
 
-export function statistics(state: DrinkingState, focus = state.date) {
+export function statistics(state: Pick<DrinkingState, 'days' | 'date'>, focus = state.date) {
   const { days, date } = state;
   let streak = summary(days[date]).met ? 1 : 0;
   for (let d = shiftDate(date, -1); summary(days[d]).met; d = shiftDate(d, -1)) streak++;

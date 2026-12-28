@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.util.Log
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import org.json.JSONObject
@@ -24,6 +25,16 @@ private fun Context.exactAllowed() =
     getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
 
 class WaterAlarmsModule : Module() {
+  // Both lifecycle callbacks and the consuming function run on the main thread.
+  private var pendingLetter: String? = null
+  private fun extractLetter(intent: Intent?): String? {
+    if (intent == null || intent.action != Widgets.LETTER) return null
+    if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+    val week = intent.getStringExtra(Widgets.LETTER)
+    intent.removeExtra(Widgets.LETTER)
+    return week
+  }
+
   private fun host() = requireNotNull(appContext.reactContext).applicationContext
 
   override fun definition() = ModuleDefinition {
@@ -31,6 +42,20 @@ class WaterAlarmsModule : Module() {
     Events("onWidgetTap")
     OnStartObserving { Widgets.onTap = { sendEvent("onWidgetTap", emptyMap<String,Any>()) } }
     OnStopObserving { Widgets.onTap = null }
+    OnNewIntent { intent ->
+      extractLetter(intent)?.let {
+        pendingLetter = it
+        Widgets.onTap?.invoke()
+      }
+    }
+    AsyncFunction("takeWidgetLetter") {
+      // Cold start has no OnNewIntent. Consume the launch extra once, even if
+      // the activity also received a newer tap while JS was loading.
+      val initial = extractLetter(appContext.currentActivity?.intent)
+      val request = pendingLetter ?: initial
+      pendingLetter = null
+      request
+    }.runOnQueue(Queues.MAIN)
     AsyncFunction("widgetPending") { Widgets.pending(host()) }
     AsyncFunction("syncWidget") { snapshot: String, through: String ->
       Widgets.sync(host(), snapshot, through)

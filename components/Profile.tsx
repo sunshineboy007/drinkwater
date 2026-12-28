@@ -14,18 +14,25 @@ export function Profile({ close }: { close?: () => void }) {
   const ready = !!name.trim() && isMl(goal) && isMl(cup);
   async function save() {
     setSaving(true);
-    const result = await dispatch({ type: 'world', name, goalMl: Number(goal), mlPerCup: Number(cup) });
+    const result = await dispatch({
+      type: 'world',
+      name,
+      goalMl: Number(goal),
+      mlPerCup: Number(cup),
+    });
     if (result) close?.();
     setSaving(false);
   }
   return (
     <Page
-      focus={0.215}
-      title={world ? '伙伴与饮水目标' : '云上绿洲'}
-      sub={world ? '更换杯量只影响之后的记录。' : '为小狐狸取个名字，一起照看这片绿洲。'}
+      back={close}
+      title={world ? '伙伴与饮水目标' : '饮山'}
+      sub={world ? '更换杯量只影响之后的记录。' : '为小狐狸取个名字，一起照看这方山水。'}
     >
       <Card>
-        <View style={{ alignItems: 'center', backgroundColor: c.tint, borderRadius: 18, padding: 12 }}>
+        <View
+          style={{ alignItems: 'center', backgroundColor: c.tint, borderRadius: 18, padding: 12 }}
+        >
           <Portrait size={92} />
         </View>
         <Field label="伙伴名字" value={name} change={setName} />
@@ -38,7 +45,7 @@ export function Profile({ close }: { close?: () => void }) {
         </Label>
         <ActionButton
           kind="main"
-          title={world ? '保存' : '创建我的绿洲'}
+          title={world ? '保存' : '创建我的山水'}
           disabled={!ready || saving || busy}
           onPress={save}
         />

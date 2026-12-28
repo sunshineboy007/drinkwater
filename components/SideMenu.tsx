@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useDrinkingData } from '../hooks/DrinkingProvider';
 import { companionDays } from '../utils/ecology';
 import { Banner, Portrait } from './Lagoon';
+import { usePalette } from './Journal';
 
 // The web renderer has no native Android drawer export.
 const NativeDrawer =
@@ -26,13 +27,13 @@ const NativeDrawer =
 const OpenMenu = createContext<() => void>(() => {});
 export const DrawerVisible = createContext(false);
 export const destinations = [
-  { name: 'index', path: '/', label: '绿洲', icon: 'leaf-outline' },
-  { name: 'stats', path: '/stats', label: '时光', icon: 'bar-chart-outline' },
-  { name: 'guide', path: '/guide', label: '图鉴', icon: 'book-outline' },
+  { name: 'index', path: '/', label: '我的山水', icon: 'leaf-outline' },
+  { name: 'stats', path: '/stats', label: '饮山记', icon: 'bar-chart-outline' },
+  { name: 'guide', path: '/guide', label: '山野图鉴', icon: 'book-outline' },
   { name: 'settings', path: '/settings', label: '我的', icon: 'settings-outline' },
 ] as const;
 
-export function MenuButton() {
+export function MenuButton({ color }: { color?: string }) {
   const open = useContext(OpenMenu);
   return (
     <Pressable
@@ -41,19 +42,25 @@ export function MenuButton() {
       onPress={open}
       style={({ pressed }) => [styles.button, { opacity: pressed ? 0.65 : 1 }]}
     >
-      <Ionicons name="menu" size={30} color="white" style={styles.shadow} />
+      <Ionicons
+        name="menu"
+        size={30}
+        color={color ?? 'white'}
+        style={color ? undefined : styles.shadow}
+      />
     </Pressable>
   );
 }
 
 function MenuContent({ close }: { close: () => void }) {
-  const { world, date, night } = useDrinkingData();
+  const { world, date } = useDrinkingData();
+  const c = usePalette();
   const insets = useSafeAreaInsets();
   const path = usePathname();
   const router = useRouter();
   return (
     <ScrollView
-      style={{ flex: 1, backgroundColor: night ? '#102D40' : '#206A62' }}
+      style={{ flex: 1, backgroundColor: c.bg }}
       contentContainerStyle={{ paddingBottom: insets.bottom + 18 }}
     >
       <View
@@ -83,7 +90,7 @@ function MenuContent({ close }: { close: () => void }) {
       <View style={{ paddingHorizontal: 13, paddingTop: 20, gap: 8 }}>
         {destinations.map((item) => {
           const here = path === item.path;
-          const tint = here ? '#B6FFE5' : '#FAFFFB';
+          const tint = here ? c.brand : c.ink;
           return (
             <Pressable
               key={item.name}
@@ -96,7 +103,7 @@ function MenuContent({ close }: { close: () => void }) {
               }}
               style={({ pressed }) => [
                 styles.row,
-                { backgroundColor: pressed ? '#FFFFFF30' : here ? '#FFFFFF1C' : 'transparent' },
+                { backgroundColor: pressed || here ? c.tint : 'transparent' },
               ]}
             >
               <Ionicons name={item.icon} color={tint} size={23} />

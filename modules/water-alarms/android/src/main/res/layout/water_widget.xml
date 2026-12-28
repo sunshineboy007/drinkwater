@@ -20,6 +20,13 @@
       <TextView android:id="@+id/water_undo" android:layout_width="0dp"
           android:layout_height="match_parent" android:layout_weight="16"
           android:visibility="gone" />
+      <FrameLayout android:layout_width="0dp" android:layout_height="match_parent"
+          android:layout_weight="29" />
+      <ImageView android:id="@+id/water_letter" android:layout_width="0dp"
+          android:layout_height="match_parent" android:layout_weight="20"
+          android:src="@drawable/water_letter" android:scaleType="fitCenter"
+          android:padding="6dp" android:visibility="invisible"
+          android:contentDescription="@string/water_widget_letter" />
     </LinearLayout>
   </LinearLayout>
 </FrameLayout>

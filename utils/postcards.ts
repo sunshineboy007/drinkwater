@@ -1,10 +1,10 @@
 import type { DrinkingState, Postcard, PostcardStyle } from '../types';
-import { localDate, shiftDate, weekDates } from './dateUtils';
+import { localDate, mondayOf, shiftDate, weekDates } from './dateUtils';
 import { growth, companionDays, summary, stages } from './ecology';
 
 export const themes: Record<PostcardStyle, string> = {
   sun: '晨光物语',
-  moon: '月下绿洲',
+  moon: '月下山水',
   journal: '自然手账',
 };
 export const weekEnd = (week: string) => shiftDate(week, 6);
@@ -12,7 +12,7 @@ export function dateRange(week: string) {
   const end = weekEnd(week);
   return week.slice(5).replace('-', '.') + ' — ' + end.slice(5).replace('-', '.');
 }
-export function weekFacts(s: DrinkingState, week: string) {
+export function weekFacts(s: Pick<DrinkingState, 'days'>, week: string) {
   let nights = 0,
     drinks = 0;
   const rows = weekDates(week).map((date) => {
@@ -68,12 +68,12 @@ function letter(facts: Postcard['facts'], age: number) {
 // selects immutable bundled art, so old weeks do not follow profile changes.
 export function deliverLetters(s: DrinkingState, asOf = s.date): DrinkingState {
   if (!s.world) return s;
-  const stop = weekDates(s.date)[0];
+  const stop = mondayOf(s.date);
   const previous = shiftDate(stop, -7);
   if (s.postcards?.[previous] || s.world.created >= stop) return s;
   const cards = { ...s.postcards };
   const weeks = Object.keys(cards).sort();
-  let start = weeks.length ? shiftDate(weeks[weeks.length - 1], 7) : weekDates(s.world.created)[0];
+  let start = weeks.length ? shiftDate(weeks[weeks.length - 1], 7) : mondayOf(s.world.created);
   if (start >= stop) return s;
   const days = Object.keys(s.days).sort();
   let index = 0,
@@ -113,6 +113,13 @@ export function deliverLetters(s: DrinkingState, asOf = s.date): DrinkingState {
   }
   return { ...s, postcards: cards };
 }
+// Home and the widget surface only last week's letter. Older mail lives in the album.
+export function unreadLetter(s: DrinkingState) {
+  if (!s.world) return;
+  const card = s.postcards?.[mondayOf(s.date, 1)];
+  return card && !card.read ? card : undefined;
+}
+
 export type LetterAction =
   | { type: 'letter'; week: string; op: 'read' | 'refresh' }
   | { type: 'letter'; week: string; op: 'style'; style: PostcardStyle };
@@ -171,6 +178,6 @@ export function validateLetters(cards: DrinkingState['postcards']) {
           d.points > 100,
       )
     )
-      throw Error('明信片格式无效');
+      throw Error('山间来信格式无效');
   }
 }

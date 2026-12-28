@@ -4,8 +4,8 @@ import { localDate } from './dateUtils';
 export const stages = [
   { name: '初遇荒岛', at: 0 },
   { name: '生命萌芽', at: 300 },
-  { name: '绿洲初成', at: 1500 },
-  { name: '繁茂绿洲', at: 6000 },
+  { name: '山水初成', at: 1500 },
+  { name: '满山葱茏', at: 6000 },
 ];
 
 export const species = [

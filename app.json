@@ -1,37 +1,39 @@
 {
   "expo": {
-    "name": "喝水",
+    "name": "饮山",
     "slug": "drinkwater",
-    "version": "1.7.4",
+    "version": "1.8.2",
     "orientation": "portrait",
-    "icon": "./assets/oasis.png",
+    "icon": "./assets/yinshan-icon.png",
     "userInterfaceStyle": "light",
     "scheme": "drinkwater",
     "ios": {
       "supportsTablet": true
     },
     "android": {
-      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"],
+      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM", "android.permission.ACCESS_COARSE_LOCATION"],
       "adaptiveIcon": {
-        "backgroundColor": "#FEF7E6",
-        "foregroundImage": "./assets/mark.png",
-        "monochromeImage": "./assets/mono.png"
+        "backgroundColor": "#FCF3E6",
+        "foregroundImage": "./assets/yinshan-foreground.png",
+        "monochromeImage": "./assets/yinshan-mono.png"
       },
+      "versionCode": 182,
       "package": "com.drinkwater.app"
     },
     "web": {
-      "favicon": "./assets/oasis.png"
+      "favicon": "./assets/yinshan-icon.png"
     },
     "plugins": [
       "expo-router",
       "expo-font",
+      ["expo-audio", {"recordAudioAndroid": false, "microphonePermission": false, "enableBackgroundRecording": false, "enableBackgroundPlayback": false}],
       "expo-notifications",
       [
         "expo-splash-screen",
         {
-          "image": "./assets/mark.png",
+          "image": "./assets/yinshan-splash.png",
           "imageWidth": 200,
-          "backgroundColor": "#FEF7E6"
+          "backgroundColor": "#FCF3E6"
         }
       ]
     ],

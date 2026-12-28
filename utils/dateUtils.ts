@@ -30,6 +30,12 @@ export function formatDateChinese(value: string): string {
   return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 星期${'日一二三四五六'[d.getDay()]}`;
 }
 
+export function mondayOf(today: string, weeksAgo = 0) {
+  const d = localDate(today);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7) - 7 * weeksAgo);
+  return getTodayString(d);
+}
+
 export function weekDates(today: string): string[] {
   const index = (localDate(today).getDay() + 6) % 7;
   return Array.from({ length: 7 }, (_, i) => shiftDate(today, i - index));

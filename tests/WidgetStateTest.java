@@ -75,6 +75,36 @@ public class WidgetStateTest {
     check(!at(smart,pending,"09:45").due && at(smart,pending,"09:45").reminderLabel.isEmpty());
     smart.put("enabled",true).put("smart",false);
     check(at(smart,pending,"09:00").due);
+    // Sunday, no new state has been sent by JS yet. Old snapshots stay usable.
+    JSONObject mail = new JSONObject().put("date","2026-12-27").put("ready",true)
+      .put("enabled",false).put("start",1380).put("end",420).put("interval",30);
+    JSONArray empty = new JSONArray();
+    check(at(mail,empty,"12:15").letterWeek.isEmpty());
+    mail.put("mailWeek","2026-12-14").put("mailUnread",true);
+    check(at(mail,empty,"12:15").letterWeek.equals("2026-12-14"));
+    mail.put("enabled",true);
+    WidgetState alert=at(mail,empty,"12:30");
+    check(alert.due && alert.letterWeek.isEmpty());
+    WidgetState justDrank=at(mail,new JSONArray().put(tap),"12:31");
+    check(justDrank.recorded && justDrank.letterWeek.equals("2026-12-14") &&
+          justDrank.total==250 && justDrank.undoKey.equals("a"));
+    check(at(mail,empty,"23:01").letterWeek.equals("2026-12-14"));
+    mail.put("mailUnread",false);
+    check(at(mail,empty,"23:59").letterWeek.isEmpty());
+    long monday = Instant.parse("2026-12-28T00:00:00+08:00").toEpochMilli();
+    check(at(mail,empty,"23:59").nextTime(ms("23:59"),zone)==monday);
+    check(new WidgetState(mail,empty,monday,zone).letterWeek.equals("2026-12-21"));
+    // At the same instant the previous week has not ended in California.
+    check(new WidgetState(mail,empty,monday,TimeZone.getTimeZone("America/Los_Angeles")).letterWeek.isEmpty());
+    long later=Instant.parse("2027-01-11T01:40:00+08:00").toEpochMilli();
+    check(new WidgetState(mail,empty,later,zone).letterWeek.equals("2027-01-04"));
+    mail.put("mailWeek","2027-01-04").put("mailUnread",false);
+    check(new WidgetState(mail,empty,later,zone).letterWeek.isEmpty());
+    mail.put("mailUnread",true);
+    check(at(mail,empty,"23:59").letterWeek.isEmpty());
+    mail.put("ready",false);
+    check(new WidgetState(mail,empty,later,zone).letterWeek.isEmpty());
+    System.out.println("PASS unread envelope, due priority, Sunday catch-up, timezone, stale snapshot and rollover");
     System.out.println("PASS widget journal, undo, goal, day/night, rollover, quiet hours and reminder clock");
   }
 }

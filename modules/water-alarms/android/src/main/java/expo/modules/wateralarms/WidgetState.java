@@ -15,7 +15,21 @@ public final class WidgetState {
   public final long total, unknown;
   public final boolean ready, night, due, met, recorded;
   public final int goal, cup, lastMl, nextMinute, latestMinute;
-  public final String reminderLabel;
+  public final String reminderLabel, letterWeek;
+
+  // The application may not have run since Sunday. Project only the week key;
+  // JS reconciles all pending taps and generates the actual postcard on launch.
+  private static String unreadWeek(JSONObject snapshot, long now, TimeZone zone) {
+    String known = snapshot.optString("mailWeek", "");
+    if (known.isEmpty()) return ""; // Pre-1.7.5 snapshot
+    Calendar c = Calendar.getInstance(zone, Locale.US);
+    c.setTimeInMillis(now);
+    int offset = (c.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+    c.add(Calendar.DAY_OF_MONTH, -7 - offset);
+    String week = clock("yyyy-MM-dd", c.getTimeInMillis(), zone);
+    int delta = week.compareTo(known);
+    return delta > 0 || (delta == 0 && snapshot.optBoolean("mailUnread")) ? week : "";
+  }
 
   static String clock(String format, long now, TimeZone zone) {
     SimpleDateFormat f = new SimpleDateFormat(format, Locale.US);
@@ -96,6 +110,7 @@ public final class WidgetState {
     long slotTime = now - now%60000 - (minute-slot)*60000L;
     due = reminders && elapsed < span && slot >= 0 && (start == end || slot >= minute - elapsed) && latest < slot &&
       slotTime >= s.optLong("since");
+    letterWeek = ready && !due ? unreadWeek(s, now, zone) : "";
     if (reminders) {
       boolean tomorrow = upcoming == 1440;
       int target = upcoming;

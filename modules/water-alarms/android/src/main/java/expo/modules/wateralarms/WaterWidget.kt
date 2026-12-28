@@ -53,6 +53,7 @@ class WaterWidget : AppWidgetProvider() {
 
 internal object Widgets {
   const val ADD = "expo.modules.wateralarms.WIDGET_ADD"
+  const val LETTER = "expo.modules.wateralarms.WIDGET_LETTER"
   const val UNDO = "expo.modules.wateralarms.WIDGET_UNDO"
   private const val REFRESH = "expo.modules.wateralarms.WIDGET_REFRESH"
   val executor = Executors.newSingleThreadExecutor()
@@ -73,9 +74,13 @@ internal object Widgets {
     next.put("since", if (unchanged) old.optLong("since") else System.currentTimeMillis())
     val rest = WidgetState.remaining(JSONArray(pending(ctx)),through)
     if (through.isEmpty() && old.toString()==next.toString()) return
-    val before = model(ctx,System.currentTimeMillis())
-    check(prefs(ctx).edit().putString("snapshot",next.toString()).putString("taps",rest.toString()).commit())
-    Alarms(ctx).changed(before)
+    val encoded = next.toString()
+    // A read receipt changes the envelope only. Never dismiss or re-arm a drink alarm for it.
+    val mailOnly = through.isEmpty() && old.optBoolean("mailUnread") != next.optBoolean("mailUnread") &&
+      old.put("mailUnread", next.optBoolean("mailUnread")).toString() == encoded
+    val before = if (mailOnly) null else model(ctx,System.currentTimeMillis())
+    check(prefs(ctx).edit().putString("snapshot",encoded).putString("taps",rest.toString()).commit())
+    if (before != null) Alarms(ctx).changed(before)
     refresh(ctx)
   }
 
@@ -130,6 +135,14 @@ internal object Widgets {
     val state = model(ctx,now)
     schedule(ctx, if (state.ready) state.nextTime(now,zone) else 0)
     val launch = ctx.packageManager.getLaunchIntentForPackage(ctx.packageName)
+    // An explicit activity intent avoids browser/deep-link routing and receiver trampolines.
+    // Separate identities keep a stale launcher view from opening a different week.
+    val mail = if (launch != null && state.letterWeek.isNotEmpty()) {
+      val intent = Intent(launch).setAction(LETTER).putExtra(LETTER, state.letterWeek)
+      val request = state.letterWeek.replace("-", "").toInt()
+      PendingIntent.getActivity(ctx, request, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    } else null
+    val artwork = mutableMapOf<Float, android.graphics.Bitmap>()
     for (id in ids) {
       val opts = manager.getAppWidgetOptions(id)
       val width = opts.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,320)
@@ -137,9 +150,11 @@ internal object Widgets {
       val aspect = if (height>0 && width>0) (width.toFloat()/height).coerceIn(1.65f,2.6f) else 2.15f
       val views = RemoteViews(ctx.packageName,R.layout.water_widget)
       views.setViewVisibility(R.id.water_loading,View.GONE)
-      views.setImageViewBitmap(R.id.water_card,WidgetCard.draw(ctx,state,aspect))
+      views.setImageViewBitmap(R.id.water_card,artwork.getOrPut(aspect) { WidgetCard.draw(ctx,state,aspect) })
+      views.setViewVisibility(R.id.water_letter, if (mail != null) View.VISIBLE else View.INVISIBLE)
+      if (mail != null) views.setOnClickPendingIntent(R.id.water_letter, mail)
       views.setContentDescription(R.id.water_card, if (state.ready)
-        (if (state.due) "该喝水啦，" else if (state.reminderLabel.isNotEmpty()) state.reminderLabel+"，" else "") + "今日饮水 ${state.total} 毫升，目标 ${state.goal} 毫升，打开绿洲"
+        (if (state.due) "该喝水啦，" else if (state.reminderLabel.isNotEmpty()) state.reminderLabel+"，" else "") + "今日饮水 ${state.total} 毫升，目标 ${state.goal} 毫升，打开饮山"
         else "打开应用完成设置")
       if (launch!=null) views.setOnClickPendingIntent(R.id.water_root,
         PendingIntent.getActivity(ctx,0,launch,PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))

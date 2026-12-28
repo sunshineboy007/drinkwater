@@ -1,6 +1,7 @@
 import type { DrinkingState } from '../types';
 import { applyAction } from './drinking';
 import { summary } from './ecology';
+import { mondayOf } from './dateUtils';
 import { minutes } from './notifications';
 
 interface Tap {
@@ -13,6 +14,7 @@ interface Tap {
 
 export interface WidgetBridge {
   addListener?: (name: 'onWidgetTap', listener: () => void) => { remove(): void };
+  takeWidgetLetter?(): Promise<string | null>;
   widgetPending(): Promise<string>;
   syncWidget(snapshot: string, through: string): Promise<void>;
 }
@@ -42,7 +44,11 @@ export function widgetSnapshot(state: DrinkingState) {
   const day = state.days[date];
   const legacy = summary({ ...day, entries: [] });
 
+  const mailWeek = mondayOf(date, 1);
+  const letter = state.postcards?.[mailWeek];
   return JSON.stringify({
+    mailWeek,
+    mailUnread: !!letter && !letter.read,
     ready: !!state.world,
     date,
     goal: s.goalMl,

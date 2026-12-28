@@ -9,6 +9,7 @@ import {
   View,
   useWindowDimensions,
   Image,
+  Text,
   ActivityIndicator,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,6 +22,7 @@ import { useDrinkingData } from '../hooks/DrinkingProvider';
 import { useMotion } from '../hooks/Motion';
 import type { Postcard, PostcardStyle } from '../types';
 import { dateRange, weekEnd, weekFacts, themes, totals } from '../utils/postcards';
+import { Brush } from './Journal';
 import { ActionButton, Card, Label, ui, usePalette } from './UI';
 import { letterArt, letterPng, loadLetterArt, paintLetter } from './LetterArt';
 
@@ -111,7 +113,7 @@ async function output(card: Postcard, back: boolean, image: SkImage, share: bool
   if (album) {
     try {
       await album.save(name);
-      Alert.alert('已保存到相册', '图片位于「云上绿洲」相册。');
+      Alert.alert('已保存到相册', '图片位于「饮山」相册。');
     } finally {
       file.delete();
     }
@@ -120,7 +122,7 @@ async function output(card: Postcard, back: boolean, image: SkImage, share: bool
     await Sharing.shareAsync(file.uri, {
       mimeType: 'image/png',
       UTI: 'public.png',
-      dialogTitle: '绿洲明信片',
+      dialogTitle: '饮山 · 山间来信',
     });
   }
 }
@@ -162,7 +164,12 @@ function Reader({
   );
   const style = card.style;
   const image = loaded?.style === style ? (back ? loaded.reverse : loaded.front) : undefined;
-  const changed = JSON.stringify(weekFacts(full, card.week)) !== JSON.stringify(card.facts);
+  const { days } = full;
+  const changed = useMemo(
+    () => JSON.stringify(weekFacts({ days }, card.week)) !== JSON.stringify(card.facts),
+    [days, card.week, card.facts],
+  );
+  const stamp = useRef<{ night: boolean; image: SkImage } | null>(null);
   const locked = busy || turning || !opened;
   useEffect(() => {
     active.current = true;
@@ -175,13 +182,17 @@ function Reader({
   useEffect(() => {
     let alive = true;
     setFailed(false);
-    Promise.all([loadLetterArt(card, false), loadLetterArt(card, true)])
+    // Changing the front illustration does not change the fox portrait on the back.
+    const reverse =
+      stamp.current?.night === card.scene.night ? stamp.current.image : loadLetterArt(card, true);
+    Promise.all([loadLetterArt(card, false), reverse])
       .then(([front, reverse]) => {
         if (!alive) return;
         if (!front || !reverse) {
           setFailed(true);
           return;
         }
+        stamp.current = { night: card.scene.night, image: reverse };
         setLoaded({ style, front, reverse });
       })
       .catch(() => {
@@ -269,7 +280,7 @@ function Reader({
           </Label>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="关闭明信片"
+            accessibilityLabel="关闭山间来信"
             onPress={close}
             style={{ padding: 12 }}
           >
@@ -449,8 +460,7 @@ export function OpenLetter({
 }
 
 export function Album() {
-  const { postcards, date, world } = useDrinkingData();
-  const [selection, select] = useState<string>();
+  const { postcards, date, readLetter } = useDrinkingData();
   const [expanded, expand] = useState(false);
   const [unreadOnly, filter] = useState(false);
   const [page, go] = useState(0);
@@ -468,11 +478,21 @@ export function Album() {
   const current = Math.min(page, pages - 1);
   const first = unread[0] ?? all[0];
   return (
-    <Card>
+    <Card
+      style={{
+        borderWidth: 0,
+        borderRadius: 0,
+        borderTopWidth: 0.7,
+        padding: 0,
+        paddingTop: 9,
+        gap: 6,
+        backgroundColor: 'transparent',
+      }}
+    >
       <View style={ui.row}>
-        <Label bold size={17}>
-          绿洲相册
-        </Label>
+        <Brush size={25} seal>
+          山间来信
+        </Brush>
         {!!first && (
           <ActionButton
             title={expanded ? '收起相册' : '全部 ' + all.length + ' 封'}
@@ -485,30 +505,57 @@ export function Album() {
           />
         )}
       </View>
-      {!first ? (
-        <Label muted>每周一，{world?.name}会寄来上周的明信片。没有达标也会收到。</Label>
-      ) : !expanded ? (
+      {!expanded ? (
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={'查看来信 ' + first.week}
-          onPress={() => select(first.week)}
-          style={[
-            ui.row,
-            { borderRadius: 15, backgroundColor: c.tint, overflow: 'hidden', paddingRight: 12 },
-          ]}
+          disabled={!first}
+          accessibilityRole={first ? 'button' : 'text'}
+          accessibilityLabel={first ? '查看来信 ' + first.week : '每周一收到山间来信'}
+          onPress={() => first && readLetter({ week: first.week })}
+          style={{
+            borderRadius: 14,
+            padding: 5,
+            borderColor: '#B68E55',
+            borderWidth: 1,
+            borderStyle: 'dashed',
+            backgroundColor: '#F8E6C3',
+          }}
         >
-          <Image
-            source={letterArt[first.style]}
-            resizeMode="cover"
-            style={{ width: 90, height: 94 }}
-          />
-          <View style={[ui.flex, { gap: 6 }]}>
-            <Label bold>{first.scene.name}的来信</Label>
-            <Label muted>
-              {dateRange(first.week)} · {unread.length ? unread.length + ' 封未读' : '重温回忆'}
-            </Label>
+          <View style={{ width: '100%', aspectRatio: 2, borderRadius: 9, overflow: 'hidden' }}>
+            <Image
+              source={require('../assets/journal/post.png')}
+              resizeMode="cover"
+              style={{ width: '100%', height: '100%' }}
+            />
+            <View
+              style={{
+                position: 'absolute',
+                right: '3%',
+                bottom: '7%',
+                width: '52%',
+                alignItems: 'flex-end',
+              }}
+            >
+              <Text
+                maxFontSizeMultiplier={1.18}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={{ fontSize: 17, fontWeight: '700', textAlign: 'right', color: '#392310' }}
+              >
+                {first ? first.scene.name + '的来信' : '每周一寄达'}
+              </Text>
+              <Text
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={{ fontSize: 12, color: '#653E18' }}
+              >
+                {first
+                  ? dateRange(first.week) +
+                    ' · ' +
+                    (unread.length ? unread.length + ' 封未读' : '重温回忆')
+                  : '静候第一封信'}
+              </Text>
+            </View>
           </View>
-          <Envelope width={36} />
         </Pressable>
       ) : (
         <>
@@ -539,7 +586,7 @@ export function Album() {
                 key={card.week}
                 accessibilityRole="button"
                 accessibilityLabel={(card.read ? '重读' : '拆开') + card.week + ' 来信'}
-                onPress={() => select(card.week)}
+                onPress={() => readLetter({ week: card.week })}
                 style={{ width: '48%', gap: 5, paddingBottom: 10 }}
               >
                 <View style={{ overflow: 'hidden', borderRadius: 11 }}>
@@ -583,7 +630,6 @@ export function Album() {
           )}
         </>
       )}
-      {selection && <OpenLetter week={selection} close={() => select(undefined)} />}
     </Card>
   );
 }

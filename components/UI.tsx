@@ -1,8 +1,11 @@
 import React from 'react';
 import { MenuButton } from './SideMenu';
-import { Banner } from './Lagoon';
+import { Brush, Panorama, usePalette, type Art } from './Journal';
+import { Ionicons } from '@expo/vector-icons';
+export { usePalette } from './Journal';
 import {
   Pressable,
+  useWindowDimensions,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,104 +15,93 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useDrinkingData } from '../hooks/DrinkingProvider';
 import { validAmount } from '../utils/drinking';
-
-const dawn = {
-  bg: '#EFF6F4',
-  surface: '#FFFFFF',
-  ink: '#143E40',
-  sub: '#526E6B',
-  brand: '#006C6A',
-  tint: '#DDF2EE',
-  line: '#DCE6DD',
-  danger: '#B03F32',
-  on: '#FFFFFF',
-  accent: '#F2B160',
-};
-const dusk = {
-  bg: '#061B30',
-  surface: '#102D44',
-  ink: '#F1FBF9',
-  sub: '#AAC1C7',
-  brand: '#89E1D5',
-  tint: '#173F53',
-  line: '#305361',
-  danger: '#FFAC9C',
-  on: '#092D36',
-  accent: '#FFCC8D',
-};
-
-export function usePalette() {
-  return useDrinkingData().night ? dusk : dawn;
-}
 
 export function Page({
   title,
   sub,
   right,
   children,
-  focus,
   menu = false,
+  art = 'valley',
+  hero,
+  back,
 }: React.PropsWithChildren<{
   menu?: boolean;
   title: string;
   sub?: string;
   right?: React.ReactNode;
-  focus?: number;
+  art?: Art;
+  hero?: React.ReactNode;
+  back?: () => void;
 }>) {
-  const c = usePalette();
-  const insets = useSafeAreaInsets();
+  const c = usePalette(),
+    ins = useSafeAreaInsets(),
+    { width } = useWindowDimensions();
+  const w = Math.min(width, 560);
+  const high = art !== 'valley';
+  const h = high ? Math.round(w * (art === 'fox' ? 0.72 : 0.59)) : Math.round(w * 0.31);
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg }}>
-      <View style={{ paddingTop: insets.top + 14, paddingBottom: 38 }}>
-        <Banner focus={focus} />
-        <View
-          style={[
-            ui.row,
-            {
-              width: '100%',
-              maxWidth: 620,
-              paddingLeft: menu ? 10 : 21,
-              paddingRight: 21,
-              alignSelf: 'center',
-            },
-          ]}
-        >
-          {menu && <MenuButton />}
-          <View style={{ flex: 1, gap: 4 }}>
-            <Label size={27} bold color="white" style={ui.shadow}>
-              {title}
-            </Label>
-            {sub && (
-              <Label size={14} color="#F1FFFB" style={ui.shadow}>
-                {sub}
-              </Label>
-            )}
-          </View>
-          {right}
-        </View>
-      </View>
+    <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: ins.top }}>
       <ScrollView
-        style={{
-          marginTop: -22,
-          borderTopLeftRadius: 24,
-          borderTopRightRadius: 24,
-          backgroundColor: c.bg,
-        }}
-        contentContainerStyle={{
-          paddingHorizontal: 16,
-          paddingTop: 16,
-          paddingBottom: insets.bottom + 24,
-          gap: 14,
-          width: '100%',
-          maxWidth: 620,
-          alignSelf: 'center',
-        }}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
+        contentContainerStyle={{
+          width: '100%',
+          maxWidth: 560,
+          alignSelf: 'center',
+          paddingBottom: ins.bottom + 26,
+        }}
       >
-        {children}
+        <View style={{ minHeight: h, paddingBottom: high ? 20 : 12 }}>
+          <Panorama art={art} />
+          <View
+            style={[
+              ui.row,
+              {
+                justifyContent: 'flex-start',
+                paddingLeft: menu || back ? 6 : 18,
+                paddingRight: 16,
+                paddingTop: 5,
+                gap: 7,
+              },
+            ]}
+          >
+            {menu && <MenuButton color={c.ink} />}
+            {back && (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="返回我的"
+                onPress={back}
+                style={{ width: 44, height: 46, alignItems: 'center', justifyContent: 'center' }}
+              >
+                <Ionicons name="arrow-back" size={26} color={c.ink} />
+              </Pressable>
+            )}
+            <View style={ui.flex}>
+              <Brush seal size={Math.min(37, w * (title.length > 5 ? 0.075 : 0.089))}>
+                {title}
+              </Brush>
+            </View>
+            {right}
+          </View>
+          {sub && (
+            <View
+              style={{
+                alignSelf: 'flex-start',
+                marginHorizontal: 16,
+                borderRadius: 12,
+                paddingVertical: 4,
+                paddingHorizontal: 9,
+                backgroundColor: c.bg + 'D9',
+              }}
+            >
+              <Label size={13}>{sub}</Label>
+            </View>
+          )}
+          {hero}
+        </View>
+        <View style={{ paddingHorizontal: 16, gap: 14 }}>{children}</View>
       </ScrollView>
     </View>
   );
@@ -201,7 +193,7 @@ export function ActionButton({
       style={({ pressed }) => [
         {
           backgroundColor: kind === 'main' ? c.brand : kind === 'soft' ? c.tint : 'transparent',
-          borderRadius: 15,
+          borderRadius: 22,
           paddingVertical: 11,
           paddingHorizontal: 12,
           alignItems: 'center',

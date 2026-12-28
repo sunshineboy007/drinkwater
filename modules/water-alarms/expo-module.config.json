@@ -3,7 +3,8 @@
   "android": {
     "modules": [
       "expo.modules.wateralarms.WaterAlarmsModule",
-      "expo.modules.wateralarms.PostcardAlbumModule"
+      "expo.modules.wateralarms.PostcardAlbumModule",
+      "expo.modules.wateralarms.OasisLocationModule"
     ]
   }
 }

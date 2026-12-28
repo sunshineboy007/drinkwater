@@ -1,5 +1,6 @@
 <resources>
-  <string name="water_widget_title">云上绿洲 · 喝水</string>
-  <string name="water_widget_description">在桌面记一杯、撤销和查看喝水提醒</string>
-  <string name="water_widget_loading">云上绿洲 · 轻点记一杯</string>
+  <string name="water_widget_title">饮山 · 喝水</string>
+  <string name="water_widget_description">在桌面记一杯、撤销、查看喝水提醒和打开山间来信</string>
+  <string name="water_widget_loading">饮山 · 轻点记一杯</string>
+  <string name="water_widget_letter">打开上周未读的山间来信</string>
 </resources>

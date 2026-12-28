@@ -1,5 +1,7 @@
-import { useContext, useState } from 'react';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useSound } from '../../hooks/Sound';
+import { useContext, useState, useEffect } from 'react';
+import { ClimateView, WeatherLight } from '../../components/ClimateView';
+import { useEnvironment } from '../../hooks/Environment';
 import { useDrinkVisuals, useMotion } from '../../hooks/Motion';
 import SceneMotion from '../../components/SceneMotion';
 import {
@@ -20,8 +22,8 @@ import { companionDays, growth, summary, vitality } from '../../utils/ecology';
 import { ActionButton, Label, ui, usePalette } from '../../components/UI';
 import { Editor, Records } from '../../components/Records';
 import { MenuButton, DrawerVisible } from '../../components/SideMenu';
-import { Envelope, OpenLetter } from '../../components/Postcards';
-import { shiftDate, weekDates } from '../../utils/dateUtils';
+import { Envelope } from '../../components/Postcards';
+import { unreadLetter } from '../../utils/postcards';
 import { Cups } from '../../components/Cups';
 import { GlassDrop } from '../../components/GlassDrop';
 import { artFrame, Pond, Portrait, Shade } from '../../components/Lagoon';
@@ -30,21 +32,27 @@ type Panel = 'more' | 'custom' | 'scene' | 'partner' | 'records';
 export default function HomeScreen() {
   const state = useDrinkingData();
   const motion = useMotion();
+  const { scene } = useEnvironment();
   const { splash, saved } = useDrinkVisuals();
+  const { effect } = useSound();
+  useEffect(() => {
+    if (!splash || Date.now() - splash.at >= 650) return;
+    const t = setTimeout(() => effect('splash'), Math.max(0, splash.at + 650 - Date.now()));
+    return () => clearTimeout(t);
+  }, [splash, effect]);
   const drawer = useContext(DrawerVisible);
   const home = usePathname() === '/';
   const { date, world, settings, days, night, touch, dispatch } = state;
   const c = usePalette();
   const router = useRouter();
-  const [reading, read] = useState<string>();
+  const { reading, readLetter } = state;
   const [panel, show] = useState<Panel>();
   const [layout, setLayout] = useState<{ width: number; height: number }>();
   const window = useWindowDimensions();
   const { width, height } = layout ?? window;
   const insets = useSafeAreaInsets();
   if (!world) return null;
-  const week = shiftDate(weekDates(date)[0], -7);
-  const incoming = Platform.OS === 'web' ? undefined : state.postcards?.[week];
+  const incoming = Platform.OS === 'web' ? undefined : unreadLetter(state);
   const day = days[date];
   const { ml, met, points } = summary(day);
   const { stage, label, next } = growth(state.peak);
@@ -83,6 +91,7 @@ export default function HomeScreen() {
       }}
     >
       <Pond
+        scene={scene}
         width={width}
         height={height}
         stage={stage}
@@ -91,6 +100,7 @@ export default function HomeScreen() {
       <Shade night={night} />
       {playing && !panel && (
         <SceneMotion
+          climate={scene}
           width={width}
           height={height}
           mode={motion.mode}
@@ -100,6 +110,7 @@ export default function HomeScreen() {
           splash={splash}
         />
       )}
+      <WeatherLight scene={scene} still={!playing || motion.mode === 'eco'} />
       <View
         style={[
           styles.header,
@@ -109,7 +120,7 @@ export default function HomeScreen() {
         <MenuButton />
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={'我的绿洲，' + age + '，' + label + '，查看伙伴和生命力'}
+          accessibilityLabel={'我的山水，' + age + '，' + label + '，查看伙伴和生命力'}
           onPress={() => show('partner')}
           style={styles.title}
         >
@@ -117,7 +128,7 @@ export default function HomeScreen() {
             maxFontSizeMultiplier={1.25}
             style={[styles.white, { fontSize: Math.min(32, width * 0.07), fontWeight: '800' }]}
           >
-            我的绿洲
+            我的山水
           </Text>
           <Text
             maxFontSizeMultiplier={1.2}
@@ -129,7 +140,9 @@ export default function HomeScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="提醒设置"
-          onPress={() => router.navigate('/settings')}
+          onPress={() =>
+            router.navigate({ pathname: '/settings', params: { section: 'reminder' } })
+          }
           style={styles.icon}
         >
           <Ionicons
@@ -156,13 +169,13 @@ export default function HomeScreen() {
           height: frame.height * (night ? 0.14 : 0.184),
         }}
       />
-      {incoming && !incoming.read && !panel && !reading && (
+      {incoming && !panel && !reading && (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={'拆开' + incoming.scene.name + '的周报来信'}
+          accessibilityLabel={'拆开' + incoming.scene.name + '的山间来信'}
           onPress={() => {
             touch();
-            read(week);
+            readLetter({ week: incoming.week, fromHome: true });
           }}
           style={({ pressed }) => ({
             position: 'absolute',
@@ -178,7 +191,6 @@ export default function HomeScreen() {
           <Envelope width={43} />
         </Pressable>
       )}
-      {reading && <OpenLetter week={reading} close={() => read(undefined)} fromHome />}
       <View
         pointerEvents="box-none"
         style={[styles.controls, { bottom: bottom + Math.min(height * 0.016, 18) }]}
@@ -186,7 +198,7 @@ export default function HomeScreen() {
         <Pressable
           onPress={() => show('scene')}
           accessibilityRole="button"
-          accessibilityLabel="全屏欣赏绿洲，进入静境"
+          accessibilityLabel="全屏欣赏山水，进入静境"
           style={[
             styles.icon,
             {
@@ -267,46 +279,7 @@ export default function HomeScreen() {
           </Pressable>
         </View>
       </View>
-      {panel === 'scene' && (
-        <Modal
-          transparent
-          animationType="fade"
-          statusBarTranslucent
-          navigationBarTranslucent
-          onRequestClose={close}
-        >
-          <GestureHandlerRootView style={styles.screen}>
-            <Pond
-              width={window.width}
-              height={window.height}
-              stage={stage}
-              animateDay={playing && motion.mode !== 'eco'}
-            />
-            {playing ? (
-              <SceneMotion
-                width={window.width}
-                height={window.height}
-                stage={stage}
-                mode={motion.mode}
-                night={night}
-                startY={startY}
-                exit={close}
-                pet={touch}
-              />
-            ) : (
-              <Pressable style={StyleSheet.absoluteFill} onPress={close} />
-            )}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="退出全屏"
-              style={[styles.icon, { position: 'absolute', right: 10, top: insets.top + 6 }]}
-              onPress={close}
-            >
-              <Ionicons name="contract-outline" color="white" size={23} style={styles.white} />
-            </Pressable>
-          </GestureHandlerRootView>
-        </Modal>
-      )}
+      {panel === 'scene' && <ClimateView close={close} />}
       {panel === 'custom' && <Editor amountOnly date={date} onDrink={saved} close={close} />}
       {(panel === 'more' || panel === 'partner' || panel === 'records') && (
         <Modal
@@ -336,7 +309,7 @@ export default function HomeScreen() {
             >
               <View style={[ui.row, { paddingHorizontal: 21, paddingTop: 12, paddingBottom: 8 }]}>
                 <Label size={19} bold>
-                  {panel === 'partner' ? '我的绿洲' : panel === 'more' ? '选择杯量' : '今日饮水'}
+                  {panel === 'partner' ? '我的山水' : panel === 'more' ? '选择杯量' : '今日饮水'}
                 </Label>
                 <Pressable
                   onPress={close}
@@ -394,7 +367,7 @@ export default function HomeScreen() {
                       </Label>
                     )}
                     <ActionButton
-                      title="查看生态图鉴"
+                      title="查看山野图鉴"
                       onPress={() => {
                         close();
                         router.navigate('/guide');

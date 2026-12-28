@@ -1,68 +1,132 @@
-import { View } from 'react-native';
+import { useState } from 'react';
+import { Pressable, View, useWindowDimensions, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useDrinkingData } from '../../hooks/DrinkingProvider';
 import { growth, species, stages, vitality } from '../../utils/ecology';
-import { Card, Label, Page, ui, usePalette } from '../../components/UI';
+import { Card, Label, Page, ui, usePalette, ActionButton } from '../../components/UI';
+import { Specimen, Brush } from '../../components/Journal';
 
 export default function Guide() {
-  const data = useDrinkingData();
-  const c = usePalette();
+  const data = useDrinkingData(),
+    c = usePalette();
+  const [selected, select] = useState<number>();
   const { collected, label } = growth(data.peak);
+  const { width, fontScale } = useWindowDimensions();
+  const tile = (Math.min(560, width) - 32) / 2;
+  const vertical = tile < 154 || fontScale > 1.22;
+  const size = Math.round(tile * (vertical ? 0.58 : 0.6));
+  const close = () => select(undefined);
+  const s = selected !== undefined ? species[selected] : undefined;
   return (
     <Page
       menu
-      focus={0.21}
-      title="生态图鉴"
-      sub={label + '   ·   已发现 ' + collected + ' / ' + species.length + ' 种'}
+      title="山野图鉴"
+      hero={
+        <View style={{ paddingHorizontal: 20, paddingTop: 9, alignItems: 'flex-start' }}>
+          <View style={{ backgroundColor: c.bg + 'A0', borderRadius: 10, paddingHorizontal: 5 }}>
+            <Brush size={26}>{label}</Brush>
+          </View>
+        </View>
+      }
     >
-      <Card title={'生命力  ' + Number(vitality(data).toFixed(2))}>
+      <View style={[ui.row, { flexWrap: 'wrap' }]}>
+        <Label size={16}>
+          生命力{' '}
+          <Label size={21} bold>
+            {Number(vitality(data).toFixed(2))}
+          </Label>
+        </Label>
+        <Label size={16}>
+          已发现{' '}
+          <Label size={21} bold>
+            {collected} / {species.length}
+          </Label>
+        </Label>
+      </View>
+      <View style={{ height: 9, borderRadius: 6, backgroundColor: c.line }}>
+        <View
+          style={{
+            height: 9,
+            borderRadius: 6,
+            backgroundColor: c.night ? c.gold : c.brand,
+            width: `${(100 * collected) / species.length}%`,
+          }}
+        />
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+        {species.map((sp, i) => {
+          const found = sp.at <= data.peak;
+          return (
+            <Pressable
+              key={sp.name}
+              accessibilityRole="button"
+              accessibilityLabel={sp.name + (found ? '，查看物种' : '，' + sp.at + ' 点解锁')}
+              onPress={() => select(i)}
+              style={({ pressed }) => ({
+                width: '50%',
+                paddingVertical: 9,
+                paddingLeft: 7,
+                paddingRight: 3,
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexDirection: vertical ? 'column' : 'row',
+                borderRightWidth: i % 2 ? 0 : 0.65,
+                borderBottomWidth: 0.65,
+                borderColor: c.line,
+                backgroundColor: pressed ? c.tint : 'transparent',
+              })}
+            >
+              <View style={{ flexShrink: 1, alignSelf: vertical ? 'center' : undefined }}>
+                <Label muted>{String(i + 1).padStart(2, '0')}</Label>
+                <Label size={15} bold muted={!found}>
+                  {sp.name}
+                </Label>
+                {!found && <Ionicons name="lock-closed-outline" size={16} color={c.sub} />}
+              </View>
+              <Specimen index={i} size={size} locked={!found} />
+            </Pressable>
+          );
+        })}
+      </View>
+      <Card title="山水成长">
         <Label muted>按每日目标完成比例累计，每天最多 100 点。已解锁的阶段和物种会永久保留。</Label>
-        {stages.map((s) => (
-          <View key={s.at} style={ui.row}>
+        {stages.map((x) => (
+          <View key={x.at} style={ui.row}>
             <Ionicons
-              name={s.at <= data.peak ? 'checkmark-circle' : 'lock-closed-outline'}
-              color={s.at <= data.peak ? c.brand : c.sub}
+              name={x.at <= data.peak ? 'checkmark-circle' : 'lock-closed-outline'}
+              color={x.at <= data.peak ? c.brand : c.sub}
               size={19}
             />
             <Label style={ui.flex} bold>
-              {s.name}
+              {x.name}
             </Label>
-            <Label muted>{s.at} 点</Label>
+            <Label muted>{x.at} 点</Label>
           </View>
         ))}
       </Card>
-      <Label size={18} bold>
-        岛上的动植物
-      </Label>
-      {species.map((s, i) => {
-        const found = s.at <= data.peak;
-        return (
-          <Card key={s.name} style={ui.row}>
-            <View
-              style={{
-                width: 58,
-                height: 60,
-                borderRadius: 18,
-                backgroundColor: found ? c.tint : c.bg,
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
+      {s && selected !== undefined && (
+        <Modal transparent animationType="fade" onRequestClose={close}>
+          <View
+            style={{ flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#03161088' }}
+          >
+            <Pressable
+              accessibilityLabel="收起"
+              onPress={close}
+              style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
+            />
+            <Card
+              style={{ alignItems: 'center', maxWidth: 420, width: '100%', alignSelf: 'center' }}
             >
-              {found ? (
-                <Label size={30}>{s.icon}</Label>
-              ) : (
-                <Ionicons name="lock-closed-outline" size={22} color={c.sub} />
-              )}
-            </View>
-            <View style={{ flex: 1, gap: 4 }}>
-              <Label bold size={16}>
-                {String(i + 1).padStart(2, '0')} {s.name}
+              <Brush seal>{s.name}</Brush>
+              <Specimen size={Math.min(205, tile)} index={selected} locked={data.peak < s.at} />
+              <Label size={17}>
+                {data.peak >= s.at ? s.note : '累计 ' + s.at + ' 点生命力解锁'}
               </Label>
-              <Label muted>{found ? s.note : '累计 ' + s.at + ' 点生命力解锁'}</Label>
-            </View>
-          </Card>
-        );
-      })}
+              <ActionButton title="返回图鉴" onPress={close} />
+            </Card>
+          </View>
+        </Modal>
+      )}
     </Page>
   );
 }

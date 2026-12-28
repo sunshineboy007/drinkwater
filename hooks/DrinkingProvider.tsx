@@ -14,22 +14,30 @@ import type { DrinkingState } from '../types';
 import { createStore, LoadProblem, parseBackup } from '../utils/storage';
 import * as Picker from 'expo-document-picker';
 import * as Haptics from 'expo-haptics';
-import { growth, nightAt } from '../utils/ecology';
+import { Environment, useClimate } from './Environment';
+import { growth } from '../utils/ecology';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { untilMidnight } from '../utils/dateUtils';
+import { unreadLetter } from '../utils/postcards';
 import type { Action } from '../utils/drinking';
 import { useNotifications, widgetBridge } from './useNotifications';
 
 type Dispatch = (action: Action) => Promise<DrinkingState | undefined>;
-type Value = DrinkingState & {
-  night: boolean;
-  backup: (mode: BackupMode) => Promise<void>;
-  busy: boolean;
-  touch: () => void;
-  dispatch: Dispatch;
-  notifications: ReturnType<typeof useNotifications>;
+type Reading = { week: string; fromHome?: boolean };
+type ReaderControls = {
+  reading?: Reading;
+  readLetter: (selection?: Reading) => void;
 };
+type Value = DrinkingState &
+  ReaderControls & {
+    night: boolean;
+    backup: (mode: BackupMode) => Promise<void>;
+    busy: boolean;
+    touch: () => void;
+    dispatch: Dispatch;
+    notifications: ReturnType<typeof useNotifications>;
+  };
 const Context = createContext<Value | null>(null);
 
 export function useDrinkingData() {
@@ -48,37 +56,23 @@ function vibrate(success = false) {
 }
 
 function Ready({
+  reading,
+  readLetter,
   state,
   dispatch,
   children,
   backup,
   busy,
-}: React.PropsWithChildren<{
-  state: DrinkingState;
-  dispatch: Dispatch;
-  backup: Value['backup'];
-  busy: boolean;
-}>) {
-  const [hour, setHour] = useState(() => new Date().getHours());
-  useEffect(() => {
-    const check = () => setHour(new Date().getHours());
-    let timer: ReturnType<typeof setTimeout>;
-    function schedule() {
-      clearTimeout(timer);
-      check();
-      const boundary = new Date();
-      const h = boundary.getHours();
-      boundary.setHours(h < 6 ? 6 : h < 18 ? 18 : 30, 0, 0, 0);
-      timer = setTimeout(schedule, Math.max(1000, boundary.getTime() - Date.now()));
-    }
-    schedule();
-    const sub = AppState.addEventListener('change', schedule);
-    return () => {
-      clearTimeout(timer);
-      sub.remove();
-    };
-  }, []);
-  const night = nightAt(state.settings.lighting, hour);
+}: React.PropsWithChildren<
+  ReaderControls & {
+    state: DrinkingState;
+    dispatch: Dispatch;
+    backup: Value['backup'];
+    busy: boolean;
+  }
+>) {
+  const climate = useClimate(state.settings.lighting);
+  const night = climate.scene.phase === 'night';
   const touch = () => {
     if (state.settings.haptics) vibrate();
   };
@@ -86,8 +80,10 @@ function Ready({
     dispatch({ type: 'settings', patch: { reminderEnabled } }),
   );
   return (
-    <Context.Provider value={{ ...state, dispatch, notifications, night, touch, backup, busy }}>
-      {children}
+    <Context.Provider
+      value={{ ...state, reading, readLetter, dispatch, notifications, night, touch, backup, busy }}
+    >
+      <Environment.Provider value={climate}>{children}</Environment.Provider>
     </Context.Provider>
   );
 }
@@ -95,6 +91,7 @@ function Ready({
 export function DrinkingProvider({ children }: React.PropsWithChildren) {
   const [store] = useState(() => createStore(AsyncStorage, undefined, widgetBridge));
   const [state, setState] = useState<DrinkingState>();
+  const [reading, readLetter] = useState<Reading>();
   const [failed, setFailed] = useState<LoadProblem | 'storage'>();
   const [busy, setBusy] = useState(false);
 
@@ -129,9 +126,29 @@ export function DrinkingProvider({ children }: React.PropsWithChildren) {
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
+    let live = true;
+    async function consumeLetter(next: DrinkingState | undefined) {
+      if (
+        !live ||
+        !next ||
+        !widgetBridge?.takeWidgetLetter ||
+        AppState.currentState === 'background'
+      )
+        return;
+      try {
+        const week = await widgetBridge.takeWidgetLetter();
+        // A stale shortcut must not open another week or replay an already read letter.
+        const latest = previous.current;
+        if (!live || !week || !latest || unreadLetter(latest)?.week !== week) return;
+        readLetter({ week, fromHome: true });
+      } catch (error) {
+        console.warn('无法打开桌面来信，可从「饮山记」里的「山间来信」查看', error);
+      }
+    }
     function check() {
       clearTimeout(timer);
-      void dispatch({ type: 'check' });
+      // Merge the widget journal and finish any Monday catch-up before routing the click.
+      void dispatch({ type: 'check' }).then(consumeLetter);
       timer = setTimeout(check, untilMidnight());
     }
     check();
@@ -143,6 +160,7 @@ export function DrinkingProvider({ children }: React.PropsWithChildren) {
     });
     return () => {
       clearTimeout(timer);
+      live = false;
       taps?.remove();
       listener.remove();
     };
@@ -162,7 +180,10 @@ export function DrinkingProvider({ children }: React.PropsWithChildren) {
       let raw: string | undefined;
       let description = '将恢复上一次导入前的本机数据。';
       if (mode === 'import') {
-        const result = await Picker.getDocumentAsync({ copyToCacheDirectory: true, multiple: false });
+        const result = await Picker.getDocumentAsync({
+          copyToCacheDirectory: true,
+          multiple: false,
+        });
         if (result.canceled) return;
         const file = new File(result.assets[0].uri);
         if (file.size > 8 * 1024 * 1024) throw Error('文件太大');
@@ -175,7 +196,7 @@ export function DrinkingProvider({ children }: React.PropsWithChildren) {
           Object.keys(data.days).length +
           ' 个日期。导入前会保留当前副本。';
       }
-      Alert.alert('替换本机数据？', description + '饮水记录、绿洲、设置和提醒将整体替换。', [
+      Alert.alert('替换本机数据？', description + '饮水记录、山水、设置和提醒将整体替换。', [
         { text: '取消', style: 'cancel' },
         {
           text: '确认替换',
@@ -194,7 +215,7 @@ export function DrinkingProvider({ children }: React.PropsWithChildren) {
         },
       ]);
     } catch {
-      Alert.alert('无法读取备份', '请选择有效的喝水 JSON 备份（不超过 8 MB）。本机数据没有改变。');
+      Alert.alert('无法读取备份', '请选择有效的饮水记录 JSON 备份（不超过 8 MB）。本机数据没有改变。');
     } finally {
       setBusy(false);
     }
@@ -297,7 +318,14 @@ export function DrinkingProvider({ children }: React.PropsWithChildren) {
     );
   }
   return (
-    <Ready backup={backup} busy={busy} state={state} dispatch={dispatch}>
+    <Ready
+      reading={reading}
+      readLetter={readLetter}
+      backup={backup}
+      busy={busy}
+      state={state}
+      dispatch={dispatch}
+    >
       {children}
     </Ready>
   );

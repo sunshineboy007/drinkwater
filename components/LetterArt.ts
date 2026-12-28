@@ -118,7 +118,7 @@ export function paintLetter(c: SkCanvas, card: Postcard, back: boolean, image: S
     c.clear(Skia.Color('#fff6df'));
     box(20, 20, 1040, 1400, '#c7a777');
     box(23, 23, 1034, 1394, '#fff9e9');
-    text('云 上 绿 洲', 88, 111, 49, 580, ink, TextAlign.Left, true);
+    text('饮山 · 山间来信', 88, 111, 49, 580, ink, TextAlign.Left, true);
     text(
       card.week.replace(/-/g, '.') + '  —  ' + weekEnd(card.week).replace(/-/g, '.'),
       90,

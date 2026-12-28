@@ -25,8 +25,7 @@ export class LoadProblem extends Error {
   }
 }
 
-function decode(raw: string) {
-  const value = JSON.parse(raw);
+function decode(value: DrinkingState | Parameters<typeof upgrade>[0]) {
   if (value?.version === 2) return upgrade(value);
   if (value?.version != null && value.version !== 3) throw new LoadProblem('version');
   return readState(value);
@@ -35,14 +34,14 @@ function decode(raw: string) {
 export function parseBackup(raw: string) {
   const json = JSON.parse(raw);
   // Accept a portable snapshot or the raw recovery export from 1.0.2.
-  if (typeof json?.[KEY] === 'string') return decode(json[KEY]);
-  return decode(raw);
+  if (typeof json?.[KEY] === 'string') return decode(JSON.parse(json[KEY]));
+  return decode(json);
 }
 
 function validBackup(raw: string | null) {
   if (raw === null) return;
   try {
-    return decode(raw);
+    return decode(JSON.parse(raw));
   } catch {
     return;
   }
@@ -54,6 +53,15 @@ export function createStore(
   widget?: WidgetBridge,
 ) {
   let current: DrinkingState | undefined;
+  // Only the last committed JSON can become a recovery snapshot. Never promote
+  // an attempted save until the primary write succeeds.
+  let committed: string | undefined;
+  let lastWidget: string | undefined;
+  async function commit(next: DrinkingState) {
+    const raw = JSON.stringify(next);
+    await storage.setItem(KEY, raw);
+    committed = raw;
+  }
   let queue = Promise.resolve();
   let failedSource: string | undefined;
 
@@ -78,13 +86,14 @@ export function createStore(
     const legacy = raw[KEY] === null ? await read(LEGACY_KEYS) : undefined;
     const backup = validBackup(raw[BACKUP]);
     try {
-      const state = legacy ? migrate(legacy, date) : decode(raw[KEY]!);
+      const parsed = legacy ? undefined : JSON.parse(raw[KEY]!);
+      const state = legacy ? migrate(legacy, date) : decode(parsed);
       // A failed first migration can leave just its seed. Only retry when it
       // matches the legacy source exactly, otherwise offer manual recovery.
       if (legacy && raw[BACKUP] !== null && JSON.stringify(backup) !== JSON.stringify(state)) {
         throw new Error('主记录缺失');
       }
-      const migrating = legacy || JSON.parse(raw[KEY]!).version === 2;
+      const migrating = legacy || parsed.version === 2;
       const original = legacy
         ? Object.values(legacy).some((v) => v !== null)
           ? JSON.stringify(legacy)
@@ -103,8 +112,13 @@ export function createStore(
   async function publishWidget(next: DrinkingState, through = '') {
     if (!widget) return;
     try {
-      await widget.syncWidget(widgetSnapshot(next), through);
+      const snapshot = widgetSnapshot(next);
+      // A pending tap still needs its acknowledgement even if net volume is unchanged.
+      if (!through && snapshot === lastWidget) return;
+      await widget.syncWidget(snapshot, through);
+      lastWidget = snapshot;
     } catch (error) {
+      lastWidget = undefined;
       // Primary data is committed. Keep its cursor and retry on the next sync.
       console.warn('小组件将在下次同步时刷新', error);
     }
@@ -129,9 +143,9 @@ export function createStore(
       if (original) await storage.setItem(ORIGINAL, original);
       // Keep the last validated state before replacing the primary snapshot.
       if (seedBackup || migrated || next !== state) {
-        await storage.setItem(BACKUP, JSON.stringify(state));
+        await storage.setItem(BACKUP, committed ?? JSON.stringify(state));
       }
-      if (migrated || next !== state) await storage.setItem(KEY, JSON.stringify(next));
+      if (migrated || next !== state) await commit(next);
       current = next;
       failedSource = undefined;
       await publishWidget(next, taps[taps.length - 1]?.key);
@@ -152,7 +166,7 @@ export function createStore(
       const next = applyAction(mergeTaps(base, taps), date, { type: 'check' });
       // If preserving the damaged data fails, leave the original untouched.
       await storage.setItem(PRESERVED, failedSource);
-      await storage.setItem(KEY, JSON.stringify(next));
+      await commit(next);
       // The primary write has committed. A full disk must not report it as lost.
       if (mode === 'restart') {
         try {
@@ -196,7 +210,7 @@ export function createStore(
       if (taps.length) next.widgetCursor = taps[taps.length - 1].key;
       await storage.setItem(BACKUP, previous);
       if (raw !== undefined) await storage.setItem(BEFORE_IMPORT, previous);
-      await storage.setItem(KEY, JSON.stringify(next));
+      await commit(next);
       current = next;
       await publishWidget(next, taps[taps.length - 1]?.key);
       return next;

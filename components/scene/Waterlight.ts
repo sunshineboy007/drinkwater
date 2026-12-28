@@ -8,6 +8,8 @@ import {
   type SkCanvas,
   type SkPaint,
 } from '@shopify/react-native-skia';
+import type { Atmosphere } from '../../utils/environment';
+import { createRain, rainHit } from './Rain';
 import { stones } from '../../utils/shoal';
 import { createFish } from './Fish';
 import { flight, leafPath, pushWave, type Point, type Wave } from '../../utils/motion';
@@ -239,12 +241,14 @@ export function createPainter(night: boolean, stage: number, soft: boolean, quie
     dot(white, x, y, 1.35, sin(p * Math.PI));
   }
 
+  let curtain: ReturnType<typeof createRain> | undefined;
   function draw(
     canvas: SkCanvas,
     t: number,
     state: SceneState,
     ambient: boolean,
     nearEar?: (t: number, left: boolean) => void,
+    air?: Atmosphere,
   ) {
     c = canvas;
     const dt = Math.min(0.16, Math.max(0, t - lastTime));
@@ -262,7 +266,14 @@ export function createPainter(night: boolean, stage: number, soft: boolean, quie
       petGlow = clamp(1 - (t - pet) / 2);
     const moon = clamp(1 - (t - state.moonAt) / 2.4);
     const foam = clamp(1 - (t - state.foamAt) / 1.6);
-    const intensityNow = ambient ? intensity : 0;
+    const cloud = air?.cloud ?? 0,
+      rain = air?.rain ?? 0;
+    const wet = rain > 0.08;
+    const intensityNow = ambient ? intensity * (1 - cloud * 0.74) : 0;
+    if (ambient && cloud > 0.15) {
+      glow(mist, 165 + Math.sin(t * 0.12) * 14, 201, 134, 18, cloud * 0.28);
+      glow(mist, 112 + Math.sin(t * 0.2) * 11, 287, 105, 12, cloud * 0.39);
+    }
     const celebration = state.drinks.find((d) => d.step > 0 && t - d.born < 3.4);
     const step = celebration?.step ?? 0;
     const u = celebration ? t - celebration.born - 0.65 : -1;
@@ -277,7 +288,7 @@ export function createPainter(night: boolean, stage: number, soft: boolean, quie
           180,
           205,
           18 + 7 * i,
-          sun * intensity,
+          sun * intensity * (1 - cloud) ** 2,
           59 + i * 3,
         );
       if (t > nextLeaf + 7.8) {
@@ -303,18 +314,40 @@ export function createPainter(night: boolean, stage: number, soft: boolean, quie
       try {
         fish ??= createFish(night, stage, soft);
         const { finger } = state;
+        const hit = rainHit(t);
+        const react =
+          wet && t - hit.born < 1.2 && !finger.held && !state.drinks.length && !state.waves.length;
         fish(
           c,
           t,
           finger.held && !mask.contains(finger.x, finger.y)
             ? { ...state, finger: { ...finger, held: false } }
-            : state,
+            : react
+              ? { ...state, waves: [hit] }
+              : state,
         );
       } catch (error) {
         fishFailed = true;
         console.warn('游鱼绘制暂停', error);
       } finally {
         c.restoreToCount(save);
+      }
+    }
+    if (wet && ambient) {
+      const hit = rainHit(t);
+      for (let i = 0; i < (soft ? 9 : 19); i++) {
+        const elapsed = t * (0.68 + 0.48 * pseudo(i + 0.13)) + pseudo(i + 81);
+        const p = i === 0 ? (t - hit.born) / 1.2 : phase(elapsed);
+        if (p >= 1) continue;
+        const key = i + Math.floor(elapsed) * 0.237;
+        const x = i === 0 ? hit.x : 27 + 290 * pseudo(key + 15),
+          y = i === 0 ? hit.y : 302 + 211 * pseudo(key + 27);
+        const r =
+          (1 + Math.sqrt(p) * (i === 0 ? 16 : 6 + 6 * pseudo(i + 0.33))) * (0.78 + (y - 300) / 460);
+        const power = rain * (1 - p) ** 1.45;
+        arc(ice, x, y, r, 0.23 * r, 0.78, power * 0.82, 15, 148);
+        arc(ice, x, y, r, 0.23 * r, 0.62, power * 0.63, 185, 159);
+        if (p < 0.24) glow(mist, x, y - 1, 2, 2, power * (1 - p / 0.24));
       }
     }
     if (ambient || moon || flash) {
@@ -376,7 +409,7 @@ export function createPainter(night: boolean, stage: number, soft: boolean, quie
         });
         glow(shine, 265, 124, 42, 42, (0.24 + 0.055 * sin(t * 0.8)) * intensityNow + moon * 0.45);
         if (t > meteor + 1) meteor = t + 60 + 120 * Math.random();
-        if (ambient) fallingStar((t - meteor) / 0.88);
+        if (ambient && cloud < 0.6) fallingStar((t - meteor) / 0.88);
       }
       for (const s of state.sky) glow(mist, s.x, s.y, 4, 4, 0.8 * clamp(1 - (t - s.at) / 0.6));
       if (step === 4) fallingStar((u - 0.55) / 0.91);
@@ -429,13 +462,13 @@ export function createPainter(night: boolean, stage: number, soft: boolean, quie
     } else {
       if (ambient && t > nextLeaf) leafFall(t - nextLeaf, leafSeed);
       if (t > butterflyAt + 5) butterflyAt = t + 14 + Math.random() * 15;
-      if (ambient) butterfly((t - butterflyAt) / 5, 29, 389);
-      if (step === 2) butterfly(u / 2.73, 33, 401);
+      if (ambient && !wet) butterfly((t - butterflyAt) / 5, 29, 389);
+      if (!wet && step === 2) butterfly(u / 2.73, 33, 401);
       if (step === 3 && u > 0) {
         for (let j = 0; j < 4; j++) leafFall(u * 2.29 - j * 0.26, 0.28 * j, true);
       }
-      butterfly((t - pet) / 3, 207, 269);
-      butterfly((t - state.flowersAt) / 3.25, finger.x < 180 ? 29 : 325, 411);
+      if (!wet) butterfly((t - pet) / 3, 207, 269);
+      if (!wet) butterfly((t - state.flowersAt) / 3.25, finger.x < 180 ? 29 : 325, 411);
       for (let i = 0; i < (soft ? 10 : 19); i++) {
         const p = phase(t * 0.077 + pseudo(i + 13));
         const x = 14 + 293 * pseudo(i) + 22 * sin(t * 0.48 + i);
@@ -449,6 +482,10 @@ export function createPainter(night: boolean, stage: number, soft: boolean, quie
       }
       glow(shine, 215, 281, 59, 38, petGlow * 0.36);
       if (flash > 0) glow(shine, 157, 343, 135, 19, flash * 0.31);
+    }
+    if (wet && ambient && air) {
+      curtain ??= createRain(soft, night);
+      curtain(c, t, air);
     }
     for (const splash of state.drinks) {
       const p = (t - splash.born) / 0.65;

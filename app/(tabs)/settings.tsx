@@ -1,6 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { View, Switch, Alert, Platform, Modal, Button, AppState, Linking } from 'react-native';
-import { usePathname } from 'expo-router';
+import {
+  BackHandler,
+  Pressable,
+  Text,
+  useWindowDimensions,
+  View,
+  Switch,
+  Alert,
+  Platform,
+  Modal,
+  Button,
+  AppState,
+  Linking,
+} from 'react-native';
+import { useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import Constants from 'expo-constants';
 import { useDrinkingData } from '../../hooks/DrinkingProvider';
@@ -13,22 +26,34 @@ import {
   IOS_DAILY_LIMIT,
 } from '../../utils/notifications';
 import type { UserSettings } from '../../types';
-import { ActionButton, Card, Label, Page, ui, usePalette } from '../../components/UI';
+import { ActionButton, Label, Page, ui, usePalette } from '../../components/UI';
+import { WeatherPanel } from '../../components/WeatherPanel';
 import { Cups } from '../../components/Cups';
 import { Profile } from '../../components/Profile';
-import { Portrait } from '../../components/Lagoon';
+import { Item, Mountains } from '../../components/Journal';
+import { SoundPanel } from '../../components/SoundPanel';
+import { useSound } from '../../hooks/Sound';
+import { useEnvironment } from '../../hooks/Environment';
+import { modes } from '../../utils/environment';
+import { cupsOf } from '../../utils/drinking';
+import { companionDays } from '../../utils/ecology';
+import { Ionicons } from '@expo/vector-icons';
 import { widgetBridge, readAlarmStatus, type AlarmStatus } from '../../hooks/useNotifications';
 import { useMotion } from '../../hooks/Motion';
 import { clockTime, getTodayString } from '../../utils/dateUtils';
 
-function NativeReminder({ revision }: { revision: number }) {
+function useAlarmInfo(revision: number, enabled: boolean) {
   const { days, date } = useDrinkingData();
   const today = days[date];
   const visible = usePathname() === '/settings';
   const [info, setInfo] = useState<AlarmStatus>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    if (!visible || !readAlarmStatus) return;
+    if (!visible || !enabled || !readAlarmStatus) {
+      setInfo(undefined);
+      setFailed(false);
+      return;
+    }
     const read = readAlarmStatus;
     let timer: ReturnType<typeof setTimeout> | undefined,
       alive = true;
@@ -56,7 +81,10 @@ function NativeReminder({ revision }: { revision: number }) {
       sub.remove();
       clearTimeout(timer);
     };
-  }, [visible, revision, today]);
+  }, [visible, revision, today, enabled]);
+  return { info, failed };
+}
+function NativeReminder({ info, failed }: ReturnType<typeof useAlarmInfo>) {
   if (failed) return <Label>暂时读不到提醒状态，请重新安排提醒。</Label>;
   if (!info) return null;
   const when = (stamp: number) => {
@@ -108,9 +136,8 @@ function NativeReminder({ revision }: { revision: number }) {
   );
 }
 
-function NextReminder({ settings }: { settings: UserSettings }) {
+function useNextReminder(settings: UserSettings, visible: boolean) {
   const [label, setLabel] = useState('');
-  const visible = usePathname() === '/settings';
   useEffect(() => {
     if (!visible) return;
     let timer: ReturnType<typeof setTimeout>;
@@ -121,7 +148,7 @@ function NextReminder({ settings }: { settings: UserSettings }) {
       const next = nextReminder(settings, now);
       if (!next) return;
       const day = getTodayString(now) === getTodayString(next) ? '今天' : '明天';
-      setLabel('下次计划提醒 · ' + day + ' ' + clockTime(next));
+      setLabel(day + ' ' + clockTime(next));
       const midnight = new Date(now);
       midnight.setHours(24, 0, 0, 0);
       timer = setTimeout(update, Math.min(+midnight, +next) - +now + 100);
@@ -133,7 +160,7 @@ function NextReminder({ settings }: { settings: UserSettings }) {
       sub.remove();
     };
   }, [visible, settings]);
-  return label ? <Label bold>{label}</Label> : null;
+  return label;
 }
 
 function TimeInput({ value, onChange }: { value: string; onChange: (time: string) => void }) {
@@ -161,7 +188,15 @@ function TimeInput({ value, onChange }: { value: string; onChange: (time: string
 
   return (
     <>
-      <ActionButton title={value} onPress={open} />
+      <Pressable
+        accessibilityRole="button"
+        onPress={open}
+        style={{ minHeight: 44, justifyContent: 'center' }}
+      >
+        <Label size={26} bold style={{ textAlign: 'center', fontFamily: 'serif' }}>
+          {value}
+        </Label>
+      </Pressable>
       {draft && (
         <Modal transparent animationType="fade" onRequestClose={() => setDraft(null)}>
           <View
@@ -187,14 +222,141 @@ function TimeInput({ value, onChange }: { value: string; onChange: (time: string
   );
 }
 
+const sections = [
+  '我的杯子',
+  '喝水提醒',
+  '环境与天气',
+  '山间声音',
+  '场景动效',
+  '本地数据',
+] as const;
+type Section = (typeof sections)[number];
+function Row({
+  index,
+  label,
+  value,
+  open,
+  toggle,
+}: {
+  index: number;
+  label: string;
+  value?: string;
+  open: () => void;
+  toggle?: React.ReactNode;
+}) {
+  const c = usePalette();
+  return (
+    <View style={[ui.row, { minHeight: 55, borderBottomWidth: 0.6, borderColor: c.line }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={label + '详情'}
+        style={({ pressed }) => [ui.row, { flex: 1, minHeight: 54, opacity: pressed ? 0.6 : 1 }]}
+        onPress={open}
+      >
+        <Item index={index} size={47} />
+        <Label size={17} bold style={ui.flex}>
+          {label}
+        </Label>
+        {value && (
+          <Label size={15} style={{ flexShrink: 1, maxWidth: '38%' }}>
+            {value}
+          </Label>
+        )}
+        {(!toggle || index === 1 || index === 3) && (
+          <Ionicons name="chevron-forward" size={17} color={c.sub} />
+        )}
+      </Pressable>
+      {toggle}
+    </View>
+  );
+}
 export default function SettingsScreen() {
   const motion = useMotion();
-  const { world, settings, notifications, dispatch, backup, busy } = useDrinkingData();
+  const { world, date, settings, notifications, dispatch, backup, busy } = useDrinkingData();
   const smartAvailable = !!widgetBridge && !!readAlarmStatus;
   const smart = smartAvailable && settings.reminderMode !== 'fixed';
   const widgetEnabled = !!widgetBridge && (settings.widgetReminder ?? settings.reminderEnabled);
   const [editing, setEditing] = useState(false);
   const c = usePalette();
+  const sound = useSound(),
+    { prefs } = useEnvironment();
+  const width = useWindowDimensions().width;
+  const { section } = useLocalSearchParams<{ section?: string }>(),
+    router = useRouter();
+  const [detail, open] = useState<Section>();
+  const [diagnose, showInfo] = useState(false);
+  const visible = usePathname() === '/settings';
+  const isReminder = detail === '喝水提醒';
+  const scheduled = settings.reminderEnabled && !notifications.issue;
+  const status = useAlarmInfo(notifications.revision, scheduled && isReminder);
+  const fallback = useNextReminder(
+    settings,
+    visible && isReminder && scheduled && !readAlarmStatus,
+  );
+  const next = status.info?.next;
+  const goBack = () => {
+    open(undefined);
+    showInfo(false);
+  };
+  useEffect(() => {
+    if (section === 'reminder' && visible) {
+      open('喝水提醒');
+      router.setParams({ section: '' });
+    }
+  }, [section, visible, router]);
+  useEffect(() => {
+    if (!visible) {
+      open(undefined);
+      showInfo(false);
+      return;
+    }
+    if (!detail || Platform.OS !== 'android') return;
+    const listener = BackHandler.addEventListener('hardwareBackPress', () => {
+      goBack();
+      return true;
+    });
+    return () => listener.remove();
+  }, [visible, detail]);
+  const values = [
+    cupsOf(settings).length + ' 个',
+    smart ? '智能' : '固定',
+    modes[prefs.mode],
+    undefined,
+    { off: '静止', natural: '自然', soft: '轻柔' }[motion.intensity],
+    undefined,
+  ];
+  const notificationSwitch = (
+    <Switch
+      accessibilityLabel={widgetBridge ? '通知提醒' : '开启提醒'}
+      value={settings.reminderEnabled}
+      onValueChange={notifications.toggle}
+      disabled={notifications.busy}
+      trackColor={{ true: c.brand }}
+    />
+  );
+  const summary = !settings.reminderEnabled
+    ? widgetEnabled
+      ? '仅小组件'
+      : '未开启'
+    : notifications.issue || status.failed || status.info?.failed
+      ? '请检查设置'
+      : readAlarmStatus
+        ? next
+          ? clockTime(new Date(next))
+          : status.info
+            ? '待安排'
+            : '…'
+        : fallback.slice(-5);
+  const when =
+    scheduled && next
+      ? next < Date.now() - 1000
+        ? '已过计划时间'
+        : getTodayString(new Date(next)) === date
+          ? '下次提醒'
+          : '下次提醒 · 明天'
+      : !readAlarmStatus && scheduled
+        ? '下次提醒 · ' + fallback.slice(0, 2)
+        : '通知提醒';
   function handleChange<K extends keyof UserSettings>(key: K, value: UserSettings[K]) {
     if (
       Platform.OS === 'ios' &&
@@ -219,240 +381,383 @@ export default function SettingsScreen() {
     ]);
   }
 
-  return (
-    <Page menu focus={0.37} title="我的" sub="伙伴、饮水与提醒偏好">
-      <Card>
-        <View style={ui.row}>
-          <Portrait size={64} />
-          <View style={ui.flex}>
-            <Label bold size={19}>
-              {world?.name}
-            </Label>
-            <Label muted>相伴始于 {world?.created}</Label>
-          </View>
-        </View>
-        <Label>
-          每日目标 {settings.goalMl} ml · 一杯 {settings.mlPerCup} ml
-        </Label>
-        <ActionButton title="修改名字、目标和杯量" onPress={() => setEditing(true)} />
-      </Card>
-      <Card>
-        <Cups />
-      </Card>
-      <Card title="喝水提醒">
-        {smartAvailable && (
-          <>
-            <View style={ui.row}>
-              <ActionButton
-                title="智能提醒"
-                style={ui.flex}
-                kind={smart ? 'main' : 'soft'}
-                onPress={() => handleChange('reminderMode', 'smart')}
-              />
-              <ActionButton
-                title="固定提醒"
-                style={ui.flex}
-                kind={!smart ? 'main' : 'soft'}
-                onPress={() => handleChange('reminderMode', 'fixed')}
-              />
+  if (!detail)
+    return (
+      <Page
+        menu
+        title="我的"
+        art="fox"
+        hero={
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="修改名字、目标和杯量"
+            onPress={() => setEditing(true)}
+            style={{ width: '56%', paddingLeft: 22, marginTop: Math.min(width * 0.08, 42) }}
+          >
+            <View
+              style={{
+                alignSelf: 'flex-start',
+                borderRadius: 14,
+                backgroundColor: c.bg + '88',
+                paddingHorizontal: 9,
+                paddingVertical: 4,
+              }}
+            >
+              <View style={[ui.row, { justifyContent: 'flex-start' }]}>
+                <Text
+                  numberOfLines={1}
+                  style={{ flexShrink: 1, color: c.ink, fontSize: 27, fontWeight: '700' }}
+                >
+                  {world?.name}
+                </Text>
+                <Ionicons name="pencil-outline" color={c.ink} size={17} />
+              </View>
+              {world && <Label size={15}>相伴第 {companionDays(world.created, date)} 天</Label>}
             </View>
-            <Label muted>
-              {smart
-                ? '每次喝水后重新计时，今日达标后暂停。'
-                : '从勿扰结束时起，按固定时间表提醒。'}
-            </Label>
-          </>
-        )}
-        <View style={ui.row}>
-          <Label>{widgetBridge ? '通知提醒' : '开启提醒'}</Label>
-          <Switch
-            value={settings.reminderEnabled}
-            onValueChange={notifications.toggle}
-            disabled={notifications.busy}
-            trackColor={{ true: c.brand }}
-          />
+          </Pressable>
+        }
+      >
+        <Pressable
+          accessibilityLabel="修改每日目标和默认杯量"
+          accessibilityRole="button"
+          onPress={() => setEditing(true)}
+          style={[
+            ui.row,
+            {
+              backgroundColor: c.tint,
+              overflow: 'hidden',
+              borderRadius: 19,
+              borderWidth: 0.6,
+              borderColor: c.line,
+              paddingVertical: 10,
+            },
+          ]}
+        >
+          <Mountains />
+          {[
+            ['每日目标', settings.goalMl],
+            ['默认杯量', settings.mlPerCup],
+          ].map(([k, v], i) => (
+            <View
+              key={k}
+              style={{
+                flex: 1,
+                alignItems: 'center',
+                borderLeftWidth: i ? 0.75 : 0,
+                borderColor: c.sub,
+              }}
+            >
+              <Label size={16}>{k}</Label>
+              <Text
+                adjustsFontSizeToFit
+                numberOfLines={1}
+                style={{
+                  fontSize: Math.min(36, width * 0.084),
+                  fontFamily: 'serif',
+                  color: c.ink,
+                  fontWeight: 'bold',
+                }}
+              >
+                {v}
+                <Text style={{ fontSize: 16 }}> ml</Text>
+              </Text>
+            </View>
+          ))}
+        </Pressable>
+        <View>
+          {sections.map((label, i) => (
+            <Row
+              key={label}
+              label={label}
+              index={c.night && i === 2 ? 6 : i}
+              value={values[i]}
+              open={() => open(label)}
+              toggle={
+                i === 1 ? (
+                  notificationSwitch
+                ) : i === 3 ? (
+                  <Switch
+                    accessibilityLabel="山间声音"
+                    value={sound.prefs.enabled}
+                    onValueChange={(enabled) => sound.change({ enabled })}
+                    trackColor={{ true: c.brand }}
+                  />
+                ) : undefined
+              }
+            />
+          ))}
         </View>
-        {!!widgetBridge && (
+        {notifications.issue && (
+          <ActionButton
+            kind="danger"
+            title={notifications.issue + ' · 查看提醒'}
+            onPress={() => open('喝水提醒')}
+          />
+        )}
+        <Label muted style={ui.center}>
+          饮山 · v{Constants.expoConfig?.version} · 相伴始于 {world?.created}
+        </Label>
+        {editing && (
+          <Modal animationType="slide" visible onRequestClose={() => setEditing(false)}>
+            <Profile close={() => setEditing(false)} />
+          </Modal>
+        )}
+      </Page>
+    );
+  return (
+    <Page
+      key={detail}
+      title={detail}
+      back={goBack}
+      art={isReminder ? 'bell' : 'valley'}
+      hero={
+        isReminder ? (
+          <View style={{ paddingLeft: 22, marginTop: 13, width: '62%' }}>
+            <Label bold size={17}>
+              {when}
+            </Label>
+            <Text
+              adjustsFontSizeToFit
+              numberOfLines={1}
+              style={{
+                fontFamily: 'serif',
+                fontWeight: 'bold',
+                fontSize: summary.includes(':') ? Math.min(width * 0.13, 61) : 26,
+                color: c.ink,
+              }}
+            >
+              {summary}
+            </Text>
+          </View>
+        ) : undefined
+      }
+    >
+      {detail === '我的杯子' && <Cups />}
+      {detail === '山间声音' && <SoundPanel />}
+      {isReminder && (
+        <>
+          <View>
+            <Row
+              index={0}
+              label={widgetBridge ? '通知提醒' : '开启提醒'}
+              open={() => {
+                if (!notifications.busy) void notifications.toggle(!settings.reminderEnabled);
+              }}
+              toggle={notificationSwitch}
+            />
+            {!!widgetBridge && (
+              <Row
+                index={4}
+                label="桌面小组件提醒"
+                open={() => handleChange('widgetReminder', !widgetEnabled)}
+                toggle={
+                  <Switch
+                    accessibilityLabel="桌面小组件提醒"
+                    value={widgetEnabled}
+                    onValueChange={(v) => handleChange('widgetReminder', v)}
+                    trackColor={{ true: c.brand }}
+                  />
+                }
+              />
+            )}
+          </View>
+          {smartAvailable && (
+            <>
+              <View style={ui.row}>
+                <ActionButton
+                  title="智能提醒"
+                  style={ui.flex}
+                  kind={smart ? 'main' : 'soft'}
+                  onPress={() => handleChange('reminderMode', 'smart')}
+                />
+                <ActionButton
+                  title="固定提醒"
+                  style={ui.flex}
+                  kind={!smart ? 'main' : 'soft'}
+                  onPress={() => handleChange('reminderMode', 'fixed')}
+                />
+              </View>
+              <Label muted>
+                {smart
+                  ? '每次喝水后重新计时，今日达标后暂停。'
+                  : '从勿扰结束时起，按固定时间表提醒。'}
+              </Label>
+            </>
+          )}
+          {!!notifications.issue && (
+            <ActionButton
+              kind="danger"
+              title={notifications.issue + ' 点击重试'}
+              onPress={notifications.retry}
+              disabled={notifications.busy}
+            />
+          )}
+          {(settings.reminderEnabled || widgetEnabled) && (
+            <>
+              {notifications.exact === false && (
+                <>
+                  <Label>系统未允许精确闹钟，定时提醒可能延迟。</Label>
+                  <ActionButton title="允许准时提醒" onPress={notifications.openAlarmSettings} />
+                </>
+              )}
+              {notifications.exact === null && (
+                <Label muted>无法读取精确闹钟权限，请在系统“闹钟和提醒”中检查。</Label>
+              )}
+              <Label muted>
+                {smart
+                  ? '提醒间隔'
+                  : '每天计划 ' +
+                    dailyCount({ ...settings, reminderEnabled: true }) +
+                    ' 次 · 提醒间隔'}
+              </Label>
+              <View style={ui.wrap}>
+                {INTERVAL_OPTIONS.map((m) => (
+                  <ActionButton
+                    key={m}
+                    style={{ flex: 1, minWidth: 46, paddingHorizontal: 3 }}
+                    title={m + ' 分'}
+                    kind={settings.reminderInterval === m ? 'main' : 'soft'}
+                    onPress={() => handleChange('reminderInterval', m)}
+                  />
+                ))}
+              </View>
+              <View
+                style={[
+                  ui.row,
+                  {
+                    backgroundColor: c.tint,
+                    paddingVertical: 9,
+                    borderRadius: 18,
+                    overflow: 'hidden',
+                  },
+                ]}
+              >
+                <Mountains />
+                <View style={{ flex: 1 }}>
+                  <View style={[ui.row, { justifyContent: 'center', gap: 1 }]}>
+                    <Item index={6} size={32} />
+                    <Label>勿扰开始</Label>
+                  </View>
+                  <TimeInput
+                    value={settings.quietStart}
+                    onChange={(v) => handleChange('quietStart', v)}
+                  />
+                </View>
+                <View style={{ flex: 1, borderLeftWidth: 1, borderColor: c.line }}>
+                  <View style={[ui.row, { justifyContent: 'center', gap: 1 }]}>
+                    <Item index={7} size={32} />
+                    <Label>勿扰结束</Label>
+                  </View>
+                  <TimeInput
+                    value={settings.quietEnd}
+                    onChange={(v) => handleChange('quietEnd', v)}
+                  />
+                </View>
+              </View>
+              <Label muted>{smart ? '提醒落在勿扰时段会顺延。' : ''}起止相同表示全天提醒。</Label>
+              {scheduled && Platform.OS === 'android' && (
+                <Row
+                  index={8}
+                  label="提醒诊断"
+                  value={diagnose ? '收起' : undefined}
+                  open={() => showInfo(!diagnose)}
+                />
+              )}
+              {scheduled && Platform.OS === 'android' && diagnose && (
+                <>
+                  {readAlarmStatus && <NativeReminder {...status} />}
+                  <ActionButton
+                    kind="soft"
+                    title="重新安排提醒"
+                    disabled={notifications.busy}
+                    onPress={notifications.repair}
+                  />{' '}
+                </>
+              )}
+              {settings.reminderEnabled && (
+                <ActionButton title="10 秒后测试提醒" onPress={notifications.testReminder} />
+              )}
+            </>
+          )}
+        </>
+      )}
+      {detail === '环境与天气' && (
+        <>
+          <WeatherPanel />
           <View style={ui.row}>
-            <Label>桌面小组件提醒</Label>
+            <Label>轻触反馈</Label>
             <Switch
-              accessibilityLabel="桌面小组件提醒"
-              value={widgetEnabled}
-              onValueChange={(v) => handleChange('widgetReminder', v)}
+              value={settings.haptics}
+              onValueChange={(v) => handleChange('haptics', v)}
               trackColor={{ true: c.brand }}
             />
           </View>
-        )}
-        {!!notifications.issue && (
-          <ActionButton
-            kind="danger"
-            title={notifications.issue + ' 点击重试'}
-            onPress={notifications.retry}
-            disabled={notifications.busy}
-          />
-        )}
-        {(settings.reminderEnabled || widgetEnabled) && (
-          <>
-            {settings.reminderEnabled &&
-              !notifications.issue &&
-              (readAlarmStatus ? (
-                <NativeReminder revision={notifications.revision} />
-              ) : (
-                <NextReminder settings={settings} />
-              ))}
-            {notifications.exact === false && (
-              <>
-                <Label>系统未允许精确闹钟，定时提醒可能延迟。</Label>
-                <ActionButton title="允许准时提醒" onPress={notifications.openAlarmSettings} />
-              </>
-            )}
-            {notifications.exact === null && (
-              <Label muted>无法读取精确闹钟权限，请在系统“闹钟和提醒”中检查。</Label>
-            )}
-            <Label muted>
-              {smart
-                ? '距上次喝水'
-                : '每天计划 ' +
-                  dailyCount({ ...settings, reminderEnabled: true }) +
-                  ' 次 · 提醒间隔'}
-            </Label>
-            <View style={ui.wrap}>
-              {INTERVAL_OPTIONS.map((m) => (
-                <ActionButton
-                  key={m}
-                  title={m + ' 分'}
-                  kind={settings.reminderInterval === m ? 'main' : 'soft'}
-                  onPress={() => handleChange('reminderInterval', m)}
-                />
-              ))}
-            </View>
-            <View style={ui.row}>
-              <View style={{ flex: 1, gap: 6 }}>
-                <Label muted>勿扰开始</Label>
-                <TimeInput
-                  value={settings.quietStart}
-                  onChange={(v) => handleChange('quietStart', v)}
-                />
-              </View>
-              <View style={{ flex: 1, gap: 6 }}>
-                <Label muted>勿扰结束</Label>
-                <TimeInput
-                  value={settings.quietEnd}
-                  onChange={(v) => handleChange('quietEnd', v)}
-                />
-              </View>
-            </View>
-            <Label muted>{smart ? '提醒落在勿扰时段会顺延。' : ''}起止相同表示全天提醒。</Label>
-            {settings.reminderEnabled && Platform.OS === 'android' && !notifications.issue && (
+        </>
+      )}
+      {detail === '场景动效' && (
+        <>
+          <View style={ui.row}>
+            {(
+              [
+                ['off', '静止'],
+                ['soft', '轻柔'],
+                ['natural', '自然'],
+              ] as const
+            ).map(([intensity, title]) => (
               <ActionButton
-                kind="soft"
-                title="重新安排提醒"
-                disabled={notifications.busy}
-                onPress={notifications.repair}
+                key={intensity}
+                title={title}
+                style={ui.flex}
+                kind={motion.intensity === intensity ? 'main' : 'soft'}
+                onPress={() => motion.change({ intensity })}
               />
-            )}
-            {settings.reminderEnabled && (
-              <ActionButton title="10 秒后测试提醒" onPress={notifications.testReminder} />
-            )}
-          </>
-        )}
-      </Card>
-      <Card title="绿洲外观">
-        <View style={ui.row}>
-          {(
-            [
-              ['auto', '自动'],
-              ['day', '白天'],
-              ['night', '夜晚'],
-            ] as const
-          ).map(([mode, title]) => (
-            <ActionButton
-              key={mode}
-              style={ui.flex}
-              title={title}
-              onPress={() => handleChange('lighting', mode)}
-              kind={settings.lighting === mode ? 'main' : 'soft'}
+            ))}
+          </View>
+          <View style={ui.row}>
+            <Label>动效省电模式</Label>
+            <Switch
+              accessibilityLabel="动效省电模式"
+              value={motion.eco}
+              onValueChange={(eco) => motion.change({ eco })}
+              trackColor={{ true: c.brand }}
             />
-          ))}
-        </View>
-        <Label muted>自动模式按手机当地时间在 06:00 和 18:00 切换。</Label>
-        <View style={ui.row}>
-          <Label>轻触反馈</Label>
-          <Switch
-            value={settings.haptics}
-            onValueChange={(v) => handleChange('haptics', v)}
-            trackColor={{ true: c.brand }}
-          />
-        </View>
-      </Card>
-      <Card title="场景动效">
-        <View style={ui.row}>
-          {(
-            [
-              ['off', '静止'],
-              ['soft', '轻柔'],
-              ['natural', '自然'],
-            ] as const
-          ).map(([intensity, title]) => (
+          </View>
+          <Label muted>
+            {motion.reduced
+              ? '系统已减弱动态效果，山水画面保持静止。'
+              : motion.mode === 'off'
+                ? '场景保持静止，水位照常更新。'
+                : motion.mode === 'eco'
+                  ? (motion.systemEco ? '系统省电已开启。' : '') + '仅触摸或记水时短暂播放动效。'
+                  : '轻划湖面试试。点首页的全屏图标进入静境，双击空白处退出。'}
+          </Label>
+        </>
+      )}
+      {detail === '本地数据' && (
+        <>
+          <Label muted>JSON 备份含饮水记录、伙伴和个人设置，请妥善保管。导入会替换当前数据。</Label>
+          <View style={ui.row}>
             <ActionButton
-              key={intensity}
-              title={title}
               style={ui.flex}
-              kind={motion.intensity === intensity ? 'main' : 'soft'}
-              onPress={() => motion.change({ intensity })}
+              disabled={busy}
+              title="导出备份"
+              onPress={() => backup('export')}
             />
-          ))}
-        </View>
-        <View style={ui.row}>
-          <Label>动效省电模式</Label>
-          <Switch
-            accessibilityLabel="动效省电模式"
-            value={motion.eco}
-            onValueChange={(eco) => motion.change({ eco })}
-            trackColor={{ true: c.brand }}
-          />
-        </View>
-        <Label muted>
-          {motion.reduced
-            ? '系统已减弱动态效果，绿洲保持静止。'
-            : motion.mode === 'off'
-              ? '场景保持静止，水位照常更新。'
-              : motion.mode === 'eco'
-                ? (motion.systemEco ? '系统省电已开启。' : '') + '仅触摸或记水时短暂播放动效。'
-                : '轻划湖面试试。点首页的全屏图标进入静境，双击空白处退出。'}
-        </Label>
-      </Card>
-      <Card title="本地数据">
-        <Label muted>JSON 备份含饮水记录、伙伴和个人设置，请妥善保管。导入会替换当前数据。</Label>
-        <View style={ui.row}>
+            <ActionButton
+              style={ui.flex}
+              disabled={busy}
+              title="导入备份"
+              onPress={() => backup('import')}
+            />
+          </View>
           <ActionButton
-            style={ui.flex}
+            kind="link"
             disabled={busy}
-            title="导出备份"
-            onPress={() => backup('export')}
+            title="恢复至上次导入前"
+            onPress={() => backup('rollback')}
           />
-          <ActionButton
-            style={ui.flex}
-            disabled={busy}
-            title="导入备份"
-            onPress={() => backup('import')}
-          />
-        </View>
-        <ActionButton
-          kind="link"
-          disabled={busy}
-          title="恢复至上次导入前"
-          onPress={() => backup('rollback')}
-        />
-        <ActionButton kind="danger" title="重置今日记录" onPress={handleResetToday} />
-      </Card>
-      <Label muted style={ui.center}>
-        云上绿洲 · v{Constants.expoConfig?.version}
-      </Label>
-      {editing && (
-        <Modal animationType="slide" visible onRequestClose={() => setEditing(false)}>
-          <Profile close={() => setEditing(false)} />
-        </Modal>
+          <ActionButton kind="danger" title="重置今日记录" onPress={handleResetToday} />
+        </>
       )}
     </Page>
   );

@@ -54,7 +54,7 @@ internal object WidgetCard {
       return x+p.measureText(s)
     }
     if (!state.ready) {
-      label("云上绿洲",50f,h*.36f,54f,Color.WHITE,390f)
+      label("饮山",50f,h*.36f,54f,Color.WHITE,390f)
       label("轻点打开应用完成设置",50f,h*.62f,33f,mint,425f)
       return card
     }

@@ -1095,3 +1095,246 @@ test('永久成长在周末结算时保留，后续解锁不会改变已寄出�
   assert.equal(next.postcards[followingMonday].scene.stage, 2);
   assert.equal(next.postcards[letterWeek].scene.stage, 1);
 });
+
+const { unreadLetter } = require('../.expo/logic-tests/utils/postcards');
+test('首页和桌面只展示上周未读信，读完不补弹旧信，不传递正文或伙伴名', async () => {
+  const { store, bridge, db, open } = widgetFixture();
+  await store.dispatch(createFox);
+  assert.equal(bridge.last.mailUnread, false);
+  db.date = '2027-01-11';
+  const next = await store.dispatch(check);
+  const mail = unreadLetter(next);
+  assert.equal(bridge.last.mailWeek, '2027-01-04');
+  assert.equal(bridge.last.mailWeek, mail.week);
+  assert.equal(bridge.last.mailUnread, true);
+  assert.equal(JSON.stringify(bridge.last).includes(mail.scene.name), false);
+  assert.equal(JSON.stringify(bridge.last).includes(mail.body.split('\n')[0]), false);
+  const before = bridge.last;
+  const { days } = next;
+  const read = await store.dispatch({ type: 'letter', op: 'read', week: mail.week });
+  assert.deepEqual(bridge.last, { ...before, mailUnread: false });
+  assert.equal(read.days, days);
+  assert.equal(read.peak, next.peak);
+  assert.equal(read.settings, next.settings);
+  assert.equal(unreadLetter(read), undefined);
+  assert.ok(!read.postcards[letterWeek].read);
+  assert.equal(unreadLetter(await open().dispatch(check)), undefined);
+});
+test('桌面跨周记水后再读信，读信不影响下次提醒和撤销', async () => {
+  const { db, bridge, store } = widgetFixture();
+  await store.dispatch(createFox);
+  db.date = '2026-12-27';
+  bridge.tap('sunday', '23:57', 220);
+  db.date = followingMonday;
+  bridge.tap('monday', '00:03', 330);
+  const next = await store.dispatch(check);
+  assert.equal(totals(unreadLetter(next).facts).ml, 220);
+  assert.equal(bridge.last.mailUnread, true);
+  const previous = bridge.last;
+  await store.dispatch({ type: 'letter', op: 'read', week: letterWeek });
+  assert.deepEqual(bridge.last, { ...previous, mailUnread: false });
+  bridge.tap('undo', '00:04', 330, 'monday');
+  assert.equal(currentMl(await store.dispatch(check)), 0);
+  assert.equal(bridge.last.mailUnread, false);
+});
+test('单纯翻页或重复回到前台不重复同步，待确认的零净变化点击不能省略', async () => {
+  const { db, bridge, store } = widgetFixture();
+  const sync = bridge.syncWidget.bind(bridge);
+  const calls = [];
+  bridge.syncWidget = async (raw, through) => {
+    calls.push(through);
+    return sync(raw, through);
+  };
+  await store.dispatch(createFox);
+  db.date = followingMonday;
+  await store.dispatch(check);
+  const n = calls.length;
+  await store.dispatch(check);
+  await store.dispatch({ type: 'letter', week: letterWeek, op: 'style', style: 'journal' });
+  assert.equal(calls.length, n);
+  bridge.tap('one', '08:30');
+  bridge.tap('two', '08:31', 250, 'one');
+  await store.dispatch(check);
+  assert.equal(calls.at(-1), 'two');
+  assert.equal(bridge.taps.length, 0);
+  assert.equal(calls.length, n + 1);
+});
+test('明信片保存或桌面同步失败后，以最后成功的本地快照为准并补同步', async (t) => {
+  const { db, bridge, store } = widgetFixture();
+  await store.dispatch(createFox);
+  db.date = followingMonday;
+  await store.dispatch(check);
+  const before = db.saved;
+  const action = { type: 'letter', week: letterWeek, op: 'read' };
+  db.primaryFail = true;
+  await assert.rejects(store.dispatch(action));
+  assert.equal(db.saved, before);
+  assert.equal(bridge.last.mailUnread, true);
+  db.primaryFail = false;
+  bridge.fail = true;
+  t.mock.method(console, 'warn', () => {});
+  await store.dispatch(action);
+  assert.equal(bridge.last.mailUnread, true);
+  assert.equal(db.other['drinkwater:previous'], before);
+  bridge.fail = false;
+  const after = await store.dispatch(check);
+  assert.equal(bridge.last.mailUnread, false);
+  assert.equal(after.postcards[letterWeek].read, true);
+});
+test('恢复和撤回导入时同时还原桌面未读状态，备份链不串用', async () => {
+  const { db, bridge, store } = widgetFixture();
+  await store.dispatch(createFox);
+  db.date = followingMonday;
+  await store.dispatch(check);
+  const unmarked = await store.exportBackup();
+  await store.dispatch({ type: 'letter', week: letterWeek, op: 'read' });
+  await store.importBackup(unmarked);
+  assert.ok(bridge.last.mailUnread);
+  await store.importBackup();
+  assert.ok(!bridge.last.mailUnread);
+  const restored = db.saved;
+  await store.dispatch(drink);
+  assert.equal(db.other['drinkwater:previous'], restored);
+});
+const env = require('../.expo/logic-tests/utils/environment');
+const weatherApi = require('../.expo/logic-tests/utils/weatherApi');
+const shanghai = { name: '上海', lat: 31.23, lon: 121.47 };
+const stamp = Date.parse('2026-01-01T00:25:00Z');
+const forecastData = {
+  current: {
+    weather_code: 61,
+    cloud_cover: 88,
+    precipitation: 0.3,
+    wind_speed_10m: 21,
+    wind_direction_10m: 90,
+  },
+  daily: { time: ['2026-01-01'], sunrise: ['2026-01-01T07:10'], sunset: ['2026-01-01T17:30'] },
+  timezone: 'Asia/Shanghai',
+};
+test('四个时段和 30 分钟渐变边界，固定光照保持不变', () => {
+  for (const [t, a, b] of [
+    [300, 'night', 'dawn'],
+    [480, 'dawn', 'day'],
+    [1020, 'day', 'dusk'],
+    [1140, 'dusk', 'night'],
+  ]) {
+    assert.equal(env.daylight(t - 15, 'auto').phase, a);
+    assert.deepEqual(env.daylight(t, 'auto'), { from: a, to: b, phase: b, mix: 0.5 });
+    assert.equal(env.daylight(t + 15, 'auto').phase, b);
+    assert.equal(env.daylight(t, 'night').phase, 'night');
+  }
+  assert.equal(env.daylight(1439, 'auto').phase, 'night');
+  assert.equal(env.daylight(0, 'auto').phase, 'night');
+});
+test('自然天气可以跨重启复现，跨时段连续且有三种天气', () => {
+  const seen = new Set();
+  for (let i = 0; i < 120; i++) {
+    const t = stamp + i * 10800000,
+      x = env.natural(t, 15);
+    seen.add(x.sky);
+    assert.deepEqual(x, env.natural(t, 15));
+    const boundary = Math.floor(t / 10800000) * 10800000;
+    assert.deepEqual(env.natural(boundary - 1, 15), env.natural(boundary, 15));
+    assert.ok(x.cloud >= 0 && x.cloud <= 1 && x.rain >= 0 && x.rain <= 1 && Math.abs(x.wind) <= 1);
+  }
+  assert.equal(seen.size, 3);
+});
+test('环境配置损坏时保持离线，拒绝越界坐标及未知模式', () => {
+  assert.deepEqual(env.restorePrefs('broken', 9), { seed: 9, mode: 'natural', sky: 'clear' });
+  const prefs = env.restorePrefs(
+    JSON.stringify({
+      mode: 'constructor',
+      city: { ...shanghai, lon: 199 },
+      seed: 4,
+      twilight: 'day',
+      sky: 'fog',
+    }),
+    8,
+  );
+  assert.equal(prefs.seed, 4);
+  assert.equal(prefs.mode, 'natural');
+  assert.equal(prefs.sky, 'clear');
+  assert.equal(prefs.twilight, undefined);
+  assert.equal(prefs.city, undefined);
+});
+test('现实模式使用所选城市时间和日出，旧版白天和夜晚选项优先', () => {
+  const cache = weatherApi.parseForecast(forecastData, shanghai, stamp);
+  const p = { mode: 'real', city: shanghai, seed: 2 };
+  assert.deepEqual(env.clockAt(stamp, cache.zone), { date: '2026-01-01', minute: 505 });
+  assert.equal(env.resolveEnvironment(p, 'auto', stamp, cache).phase, 'dawn');
+  assert.equal(env.resolveEnvironment(p, 'night', stamp, cache).phase, 'night');
+  assert.equal(
+    env.resolveEnvironment({ ...p, twilight: 'dusk' }, 'day', stamp, cache).phase,
+    'day',
+  );
+  assert.equal(env.resolveEnvironment(p, 'auto', stamp, cache).sky, 'rain');
+});
+test('旧缓存、未来缓存、异地或格式错误的缓存都不会生效', () => {
+  const f = weatherApi.parseForecast(forecastData, shanghai, stamp);
+  assert.ok(env.usable(f, shanghai, stamp + env.expireMs - 1));
+  assert.ok(!env.usable(f, shanghai, stamp + env.expireMs));
+  assert.ok(!env.usable(f, shanghai, stamp - 1));
+  assert.ok(!env.usable(f, { ...shanghai, lat: 31 }, stamp));
+  for (const bad of [
+    { zone: 0 },
+    { rain: 4 },
+    { at: String(stamp) },
+    { sun: [null] },
+    { wind: NaN },
+    { cloud: -1 },
+  ])
+    assert.ok(!env.usable({ ...f, ...bad }, shanghai, stamp));
+  const p = { mode: 'real', city: shanghai, seed: 2 };
+  assert.deepEqual(
+    env.resolveEnvironment(p, 'auto', stamp + env.expireMs, f),
+    env.resolveEnvironment({ ...p, mode: 'natural' }, 'auto', stamp + env.expireMs),
+  );
+});
+test('天气映射、降水、风向、日出缺失与接口异常', () => {
+  for (const [code, sky] of [
+    [0, 'clear'],
+    [3, 'cloud'],
+    [45, 'cloud'],
+    [71, 'cloud'],
+    [51, 'rain'],
+    [61, 'rain'],
+    [81, 'rain'],
+    [95, 'rain'],
+  ]) {
+    const data = env.weatherCode(code, 98, 123, 85, 90);
+    assert.equal(data.sky, sky);
+    assert.equal(data.wind, -1);
+    assert.ok(data.rain <= 1);
+  }
+  assert.deepEqual(
+    weatherApi.parseForecast({ ...forecastData, daily: null }, shanghai, stamp).sun,
+    [],
+  );
+  assert.throws(() => weatherApi.parseForecast({ current: {} }, shanghai, stamp));
+  assert.throws(() => weatherApi.forecastURL({ ...shanghai, lat: NaN }));
+});
+test('城市离线搜索，天气请求不包含名字或任何饮水数据', () => {
+  assert.deepEqual(weatherApi.localCities(' 上海市 '), [shanghai]);
+  assert.equal(weatherApi.localCities('').length, 0);
+  const list = weatherApi.parseCities({
+    results: [
+      { name: '上海', latitude: 31.23, longitude: 121.47 },
+      { name: '错误', latitude: 91, longitude: 21 },
+    ],
+  });
+  assert.deepEqual(list, [shanghai]);
+  assert.ok(!weatherApi.forecastURL({ ...shanghai, name: 'secret' }).includes('secret'));
+  assert.ok(weatherApi.cityURL('A&B').includes('A%26B'));
+});
+test('自由模式有 12 种场景，不受缓存影响', () => {
+  const f = weatherApi.parseForecast(forecastData, shanghai, stamp);
+  for (const phase of Object.keys(env.phases))
+    for (const sky of Object.keys(env.skies)) {
+      const twilight = ['dawn', 'dusk'].includes(phase) ? phase : undefined;
+      const p = { mode: 'free', sky, city: shanghai, twilight, seed: 9 };
+      assert.deepEqual(
+        env.resolveEnvironment(p, twilight ? 'auto' : phase, stamp, f),
+        env.fixedScene(phase, sky),
+      );
+    }
+});

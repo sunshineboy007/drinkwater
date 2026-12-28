@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { createVisit } from '../utils/foxVisit';
@@ -8,12 +8,15 @@ import { createSwarm, createYellowButterfly } from './scene/YellowButterfly';
 import { createFox, foxPart } from '../utils/fox';
 import { createFoxPainter } from './scene/Fox';
 import { loadData, Skia, SkiaPictureView, type SkPicture } from '@shopify/react-native-skia';
+import { useSound } from '../hooks/Sound';
 import type { Splash } from '../hooks/Motion';
 import { fps, pushWave, sceneCoordinates, type Mode } from '../utils/motion';
 import { artFrame } from './Lagoon';
 import { createPainter, newScene } from './scene/Waterlight';
 
+import type { Atmosphere } from '../utils/environment';
 export type MotionProps = {
+  climate?: Atmosphere;
   width: number;
   height: number;
   night: boolean;
@@ -34,6 +37,7 @@ function createScene(
   stage: number,
   mode: Mode,
   quiet: boolean,
+  weather?: { current?: Atmosphere },
 ) {
   const artwork = artFrame(width, height);
   const { scale, left, top } = sceneCoordinates(artwork);
@@ -96,6 +100,7 @@ function createScene(
     dist = 0;
 
   const recorder = Skia.PictureRecorder();
+  let listenAt = 18;
   const ambient = mode !== 'eco';
   function frame() {
     if (!present) return;
@@ -106,14 +111,24 @@ function createScene(
       if (t - landing < 0.25) fox.water(t, 0, 0, true);
       landing = -1;
     }
-    const visitTime = renderVisit ? visit.tick(t, petting || following) : undefined;
-    const butterfly = drawYellow && flight?.tick(t, visitTime);
+    const air = weather?.current,
+      wet = (air?.rain ?? 0) > 0.08;
+    if (ambient && wet && t >= listenAt && !petting && !interactive) {
+      fox.water(t, 184, 344);
+      listenAt = t + 25 + Math.random() * 22;
+    }
+    const visitTime =
+      renderVisit && (!wet || night) ? visit.tick(t, petting || following) : undefined;
+    const butterfly = wet ? undefined : drawYellow && flight?.tick(t, visitTime);
     const pose = fox.tick(t, butterfly);
-    const rate = fps(
+    const baseRate = fps(
       mode,
-      interactive || visitTime !== undefined || (ambient && (fox.active(t) || !!flight?.active(t))),
+      interactive ||
+        visitTime !== undefined ||
+        (ambient && (fox.active(t) || (!wet && !!flight?.active(t)))),
       t - lastAction,
     );
+    const rate = wet && mode === 'natural' ? Math.max(13, baseRate) : baseRate;
     const c = recorder.beginRecording();
     if (rate) {
       if (
@@ -145,12 +160,12 @@ function createScene(
           c.restoreToCount(count);
         }
       }
-      if (swarm || (drawYellow && butterfly)) {
+      if (!wet && (swarm || (drawYellow && butterfly))) {
         const count = c.save();
         try {
           c.translate(artwork.left, artwork.top);
           c.scale(artScale, artScale);
-          swarm?.(c, t);
+          if ((air?.cloud ?? 0) < 0.73) swarm?.(c, t);
           if (butterfly) {
             if (!renderFox) drawYellow?.clear(c);
             drawYellow?.draw(c, butterfly, visitTime);
@@ -165,7 +180,7 @@ function createScene(
       }
       c.translate(left, top);
       c.scale(scale, scale);
-      painter.draw(c, t, state, ambient, fox.light);
+      painter.draw(c, t, state, ambient, fox.light, air);
     }
     present(recorder.finishRecordingAsPicture());
     if (rate) {
@@ -185,7 +200,7 @@ function createScene(
       frame();
     }
   }
-  function begin(px: number, py: number, pet?: () => void, exit?: () => void) {
+  function begin(px: number, py: number, pet?: () => void, exit?: () => void, sound?: () => void) {
     const x = (px - left) / scale,
       y = (py - top) / scale,
       t = now();
@@ -198,6 +213,7 @@ function createScene(
     petting = !!part;
     following = !!(
       !part &&
+      (weather?.current?.rain ?? 0) <= 0.08 &&
       drawYellow &&
       flight?.tap(t, (px - artwork.left) / artScale, (py - artwork.top) / artScale)
     );
@@ -216,6 +232,7 @@ function createScene(
         pet?.();
       }
     } else if (water) {
+      sound?.();
       fox.water(t, x, y);
       pushWave(state.waves, { x, y, born: t, strength: 1, fast: false });
       lastWave = t;
@@ -317,10 +334,16 @@ export default function SceneMotion({
   splash,
   exit,
   pet,
+  climate,
 }: MotionProps) {
+  const { effect } = useSound();
   const quiet = !!exit;
+  const weather = useRef(climate);
+  useEffect(() => {
+    weather.current = climate;
+  }, [climate]);
   const scene = useMemo(
-    () => createScene(width, height, night, stage, mode, quiet),
+    () => createScene(width, height, night, stage, mode, quiet, weather),
     [width, height, night, stage, mode, quiet],
   );
   const [picture, setPicture] = useState<SkPicture>();
@@ -339,10 +362,10 @@ export default function SceneMotion({
         .maxPointers(1)
         .runOnJS(true)
         .hitSlop({ left: quiet ? 0 : -25 })
-        .onBegin((e) => scene.begin(e.x, e.y, pet, exit))
+        .onBegin((e) => scene.begin(e.x, e.y, pet, exit, () => effect('ripple')))
         .onUpdate((e) => scene.move(e.x, e.y))
         .onFinalize(() => scene.release()),
-    [scene, quiet, pet, exit],
+    [scene, quiet, pet, exit, effect],
   );
   return (
     <GestureDetector gesture={gesture}>
