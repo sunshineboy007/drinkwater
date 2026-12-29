@@ -1,5 +1,6 @@
 import React, { createContext, useContext } from 'react';
 import { Image, View, Text, StyleSheet, type ImageSourcePropType } from 'react-native';
+import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import Svg, { Defs, LinearGradient, Rect, Stop, Path } from 'react-native-svg';
 import { useFonts } from 'expo-font';
 import { useDrinkingData } from '../hooks/DrinkingProvider';
@@ -76,7 +77,12 @@ export function Brush({
         >
           <Text
             allowFontScaling={false}
-            style={{ backgroundColor: '#C74525', color: '#FFF1D6', fontSize: 10, lineHeight: 13 }}
+            style={{
+              backgroundColor: '#C74525',
+              color: '#FFF1D6',
+              fontSize: 10,
+              lineHeight: 13,
+            }}
           >
             山
           </Text>
@@ -163,18 +169,33 @@ export function Specimen({
   );
 }
 export type Art = 'fox' | 'bell' | 'valley';
-export function Panorama({ art = 'valley' }: { art?: Art }) {
+export function Panorama({
+  art = 'valley',
+  offset,
+  height,
+  parallax,
+}: {
+  art?: Art;
+  offset: SharedValue<number>;
+  height: number;
+  parallax: number;
+}) {
+  const drift = useAnimatedStyle(() => ({
+    transform: [{ translateY: Math.min(height, offset.value) * parallax }],
+  }));
   const c = usePalette(),
     row = art === 'fox' ? 0 : art === 'bell' ? 1 : 2;
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <Crop
-        source={require('../assets/journal/scenes.png')}
-        x={(c.night ? 0.5 : 0) + 0.002}
-        y={row / 3 + 0.002}
-        w={0.496}
-        h={art === 'valley' ? 0.245 : 0.329}
-      />
+      <Animated.View style={[StyleSheet.absoluteFill, drift]}>
+        <Crop
+          source={require('../assets/journal/scenes.png')}
+          x={(c.night ? 0.5 : 0) + 0.002}
+          y={row / 3 + 0.002}
+          w={0.496}
+          h={art === 'valley' ? 0.245 : 0.329}
+        />
+      </Animated.View>
       <Svg style={StyleSheet.absoluteFill} width="100%" height="100%">
         <Defs>
           <LinearGradient id="veil" x1="0%" y1="0%" x2="0%" y2="100%">

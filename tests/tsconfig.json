@@ -7,5 +7,5 @@
     "rootDir": "..",
     "outDir": "../.expo/logic-tests"
   },
-  "include": ["../utils/**/*.ts", "../types/**/*.ts"]
+  "include": ["../utils/**/*.ts", "../types/**/*.ts", "../constants/transitions.ts"]
 }

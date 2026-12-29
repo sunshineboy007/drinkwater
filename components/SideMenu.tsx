@@ -1,4 +1,11 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   BackHandler,
   type DrawerLayoutAndroid,
@@ -18,6 +25,7 @@ import { useDrinkingData } from '../hooks/DrinkingProvider';
 import { companionDays } from '../utils/ecology';
 import { Banner, Portrait } from './Lagoon';
 import { usePalette } from './Journal';
+import { useTransition } from './motion/PageTransition';
 
 // The web renderer has no native Android drawer export.
 const NativeDrawer =
@@ -26,6 +34,15 @@ const NativeDrawer =
     : null;
 const OpenMenu = createContext<() => void>(() => {});
 export const DrawerVisible = createContext(false);
+const LockMenu = createContext<(locked: boolean) => void>(() => {});
+export function useDrawerLock(locked: boolean) {
+  const lock = useContext(LockMenu);
+  useLayoutEffect(() => {
+    if (!locked) return;
+    lock(true);
+    return () => lock(false);
+  }, [locked, lock]);
+}
 export const destinations = [
   { name: 'index', path: '/', label: '我的山水', icon: 'leaf-outline' },
   { name: 'stats', path: '/stats', label: '饮山记', icon: 'bar-chart-outline' },
@@ -52,12 +69,18 @@ export function MenuButton({ color }: { color?: string }) {
   );
 }
 
-function MenuContent({ close }: { close: () => void }) {
+type Destination = (typeof destinations)[number]['path'];
+function MenuContent({
+  close,
+  choose,
+}: {
+  close: () => void;
+  choose: (path: Destination) => void;
+}) {
   const { world, date } = useDrinkingData();
   const c = usePalette();
   const insets = useSafeAreaInsets();
   const path = usePathname();
-  const router = useRouter();
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: c.bg }}
@@ -97,10 +120,7 @@ function MenuContent({ close }: { close: () => void }) {
               accessibilityLabel={item.label}
               accessibilityRole="button"
               accessibilityState={{ selected: here }}
-              onPress={() => {
-                close();
-                if (!here) router.navigate(item.path);
-              }}
+              onPress={() => choose(item.path)}
               style={({ pressed }) => [
                 styles.row,
                 { backgroundColor: pressed || here ? c.tint : 'transparent' },
@@ -126,16 +146,34 @@ function MenuContent({ close }: { close: () => void }) {
 export function SideMenu({ children }: React.PropsWithChildren) {
   const ref = useRef<DrawerLayoutAndroid>(null);
   const [visible, setVisible] = useState(false);
+  const [locked, lock] = useState(false);
+  const target = useRef<Destination | null>(null);
+  const path = usePathname();
+  const router = useRouter();
+  const motion = useTransition();
   const { width } = useWindowDimensions();
   const drawerWidth = Math.min(314, Math.max(206, Math.round(width * 0.62)), width * 0.85);
 
   function open() {
+    if (locked) return;
     if (NativeDrawer) ref.current?.openDrawer();
     else setVisible(true);
   }
   function close() {
     if (NativeDrawer) ref.current?.closeDrawer();
-    else setVisible(false);
+    else closed();
+  }
+  // One navigation per selection, even if the close event is delivered twice.
+  function closed() {
+    const next = target.current;
+    target.current = null;
+    setVisible(false);
+    if (next && next !== path) router.navigate(next);
+  }
+  function choose(next: Destination) {
+    if (target.current) return;
+    target.current = next;
+    close();
   }
   useEffect(() => {
     if (!NativeDrawer || !visible) return;
@@ -146,36 +184,43 @@ export function SideMenu({ children }: React.PropsWithChildren) {
     return () => back.remove();
   }, [visible]);
   return (
-    <OpenMenu.Provider value={open}>
-      <DrawerVisible.Provider value={visible}>
-        {NativeDrawer ? (
-          <NativeDrawer
-            ref={ref}
-            drawerWidth={drawerWidth}
-            drawerPosition="left"
-            onDrawerOpen={() => setVisible(true)}
-            onDrawerClose={() => setVisible(false)}
-            renderNavigationView={() => <MenuContent close={close} />}
-          >
-            {children}
-          </NativeDrawer>
-        ) : (
-          <>
-            {children}
-            {visible && (
-              <Modal transparent animationType="fade" onRequestClose={close}>
-                <View style={{ flex: 1, flexDirection: 'row', backgroundColor: '#0009' }}>
-                  <View style={{ width: drawerWidth }}>
-                    <MenuContent close={close} />
+    <LockMenu.Provider value={lock}>
+      <OpenMenu.Provider value={open}>
+        <DrawerVisible.Provider value={visible}>
+          {NativeDrawer ? (
+            <NativeDrawer
+              ref={ref}
+              drawerWidth={drawerWidth}
+              drawerPosition="left"
+              drawerLockMode={locked ? 'locked-closed' : 'unlocked'}
+              onDrawerOpen={() => setVisible(true)}
+              onDrawerClose={closed}
+              renderNavigationView={() => <MenuContent close={close} choose={choose} />}
+            >
+              {children}
+            </NativeDrawer>
+          ) : (
+            <>
+              {children}
+              {visible && (
+                <Modal
+                  transparent
+                  animationType={motion.tab ? 'fade' : 'none'}
+                  onRequestClose={close}
+                >
+                  <View style={{ flex: 1, flexDirection: 'row', backgroundColor: '#0009' }}>
+                    <View style={{ width: drawerWidth }}>
+                      <MenuContent close={close} choose={choose} />
+                    </View>
+                    <Pressable accessibilityLabel="收起菜单" style={{ flex: 1 }} onPress={close} />
                   </View>
-                  <Pressable accessibilityLabel="收起菜单" style={{ flex: 1 }} onPress={close} />
-                </View>
-              </Modal>
-            )}
-          </>
-        )}
-      </DrawerVisible.Provider>
-    </OpenMenu.Provider>
+                </Modal>
+              )}
+            </>
+          )}
+        </DrawerVisible.Provider>
+      </OpenMenu.Provider>
+    </LockMenu.Provider>
   );
 }
 const styles = StyleSheet.create({

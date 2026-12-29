@@ -78,7 +78,12 @@ function halo(color: string) {
   return p;
 }
 
-export function createPainter(night: boolean, stage: number, soft: boolean, quiet: boolean) {
+export function createPainter(
+  night: boolean,
+  stage: number,
+  soft: boolean,
+  quiet: { current: boolean },
+) {
   const outline = Skia.PathBuilder.MakeFromPath(Skia.Path.MakeFromSVGString(shore)!);
   outline.setFillType(FillType.EvenOdd);
   for (const [x, y, w, h] of stones) outline.addOval(oval(x, y, w, h), false, 0);
@@ -105,14 +110,11 @@ export function createPainter(night: boolean, stage: number, soft: boolean, quie
     256 + 102 * pseudo(i),
     12 + 96 * pseudo(i + 22),
   ]);
-  const fireflies = Array.from(
-    { length: (soft ? 5 : 10) + stage * 2 + (quiet ? 3 : 0) },
-    (_, i) => {
-      const x = 15 + 323 * pseudo(i + seed);
-      const y = i % 3 === 0 ? 200 + pseudo(i + 37) * 49 : 248 + 125 * pseudo(i + 71);
-      return { x, y: y > 247 && x > 208 ? y - 126 : y, speed: 0.38 + pseudo(i + 8) * 0.57 };
-    },
-  );
+  const fireflies = Array.from({ length: (soft ? 5 : 10) + stage * 2 + 3 }, (_, i) => {
+    const x = 15 + 323 * pseudo(i + seed);
+    const y = i % 3 === 0 ? 200 + pseudo(i + 37) * 49 : 248 + 125 * pseudo(i + 71);
+    return { x, y: y > 247 && x > 208 ? y - 126 : y, speed: 0.38 + pseudo(i + 8) * 0.57 };
+  });
   let c: SkCanvas;
   let lastTime = 0;
   let nextLeaf = 5 + seed * 6,
@@ -415,6 +417,7 @@ export function createPainter(night: boolean, stage: number, soft: boolean, quie
       if (step === 4) fallingStar((u - 0.55) / 0.91);
       glow(gold, followX, followY, 46, 46, attract * 0.26);
       fireflies.forEach(({ x, y, speed }, i) => {
+        if (!quiet.current && i >= fireflies.length - 3) return;
         const front = i % 6 === 0;
         const r = front ? 1.48 : i % 2 ? 0.76 : 1.05;
         const shift = speed * t + i * 9;

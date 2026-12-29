@@ -14,6 +14,7 @@ import {
 } from '../utils/environment';
 import { localCities, parseCities, cityURL, requestWeather } from '../utils/weatherApi';
 import { ActionButton, Label, ui, usePalette } from './UI';
+import { Segments } from './motion/Segments';
 import { ClimateView } from './ClimateView';
 
 function Choose<T extends string>({
@@ -25,6 +26,15 @@ function Choose<T extends string>({
   current: T;
   select: (key: T) => void;
 }) {
+  const keys = Object.keys(items) as T[];
+  if (keys.length <= 3)
+    return (
+      <Segments
+        labels={keys.map((key) => items[key])}
+        selected={keys.indexOf(current)}
+        onChange={(i) => select(keys[i])}
+      />
+    );
   return (
     <View style={{ flexDirection: 'row', gap: 6, flexWrap: 'wrap' }}>
       {(Object.keys(items) as T[]).map((key) => (

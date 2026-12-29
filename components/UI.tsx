@@ -1,12 +1,14 @@
 import React from 'react';
+import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
+import { PressFeedback } from './motion/PressFeedback';
+import { useTransition } from './motion/PageTransition';
+import InkReveal from './motion/InkReveal';
 import { MenuButton } from './SideMenu';
 import { Brush, Panorama, usePalette, type Art } from './Journal';
 import { Ionicons } from '@expo/vector-icons';
 export { usePalette } from './Journal';
 import {
-  Pressable,
   useWindowDimensions,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -26,6 +28,8 @@ export function Page({
   art = 'valley',
   hero,
   back,
+  reveal = false,
+  sheet = false,
 }: React.PropsWithChildren<{
   menu?: boolean;
   title: string;
@@ -34,16 +38,31 @@ export function Page({
   art?: Art;
   hero?: React.ReactNode;
   back?: () => void;
+  reveal?: boolean;
+  sheet?: boolean;
 }>) {
   const c = usePalette(),
     ins = useSafeAreaInsets(),
     { width } = useWindowDimensions();
   const w = Math.min(width, 560);
   const high = art !== 'valley';
+  const { parallax } = useTransition();
+  const offset = useSharedValue(0);
+  const scroll = useAnimatedScrollHandler((e) => {
+    offset.value = Math.max(0, e.contentOffset.y);
+  });
   const h = high ? Math.round(w * (art === 'fox' ? 0.72 : 0.59)) : Math.round(w * 0.31);
   return (
-    <View style={{ flex: 1, backgroundColor: c.bg, paddingTop: ins.top }}>
-      <ScrollView
+    <View
+      style={[
+        sheet ? { flexShrink: 1 } : { flex: 1, paddingTop: ins.top },
+        { backgroundColor: c.bg },
+      ]}
+    >
+      <Animated.ScrollView
+        style={sheet ? { flexGrow: 0, flexShrink: 1 } : undefined}
+        onScroll={parallax ? scroll : undefined}
+        scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
         contentContainerStyle={{
@@ -54,7 +73,10 @@ export function Page({
         }}
       >
         <View style={{ minHeight: h, paddingBottom: high ? 20 : 12 }}>
-          <Panorama art={art} />
+          <View pointerEvents="none" style={[StyleSheet.absoluteFill, { overflow: 'hidden' }]}>
+            <Panorama art={art} offset={offset} height={h} parallax={parallax} />
+            {reveal && <InkReveal width={w} color={c.bg} />}
+          </View>
           <View
             style={[
               ui.row,
@@ -69,14 +91,19 @@ export function Page({
           >
             {menu && <MenuButton color={c.ink} />}
             {back && (
-              <Pressable
+              <PressFeedback
                 accessibilityRole="button"
                 accessibilityLabel="返回我的"
                 onPress={back}
-                style={{ width: 44, height: 46, alignItems: 'center', justifyContent: 'center' }}
+                style={{
+                  width: 44,
+                  height: 46,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
               >
                 <Ionicons name="arrow-back" size={26} color={c.ink} />
-              </Pressable>
+              </PressFeedback>
             )}
             <View style={ui.flex}>
               <Brush seal size={Math.min(37, w * (title.length > 5 ? 0.075 : 0.089))}>
@@ -102,7 +129,7 @@ export function Page({
           {hero}
         </View>
         <View style={{ paddingHorizontal: 16, gap: 14 }}>{children}</View>
-      </ScrollView>
+      </Animated.ScrollView>
     </View>
   );
 }
@@ -185,12 +212,12 @@ export function ActionButton({
 }) {
   const c = usePalette();
   return (
-    <Pressable
+    <PressFeedback
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [
+      style={[
         {
           backgroundColor: kind === 'main' ? c.brand : kind === 'soft' ? c.tint : 'transparent',
           borderRadius: 22,
@@ -199,7 +226,7 @@ export function ActionButton({
           alignItems: 'center',
           justifyContent: 'center',
           minHeight: 44,
-          opacity: disabled ? 0.45 : pressed ? 0.65 : 1,
+          opacity: disabled ? 0.45 : 1,
         },
         style,
       ]}
@@ -211,7 +238,7 @@ export function ActionButton({
       >
         {title}
       </Label>
-    </Pressable>
+    </PressFeedback>
   );
 }
 

@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Mountains } from '../../components/Journal';
+import { Average, GrowingBar } from '../../components/motion/JournalChart';
+import { Segments } from '../../components/motion/Segments';
+import { FadeThrough, useEntrance, useTransition } from '../../components/motion/PageTransition';
 import { Text, Pressable, View } from 'react-native';
 import { useDrinkingData } from '../../hooks/DrinkingProvider';
 import { statistics } from '../../utils/drinking';
@@ -11,7 +14,10 @@ import { Records } from '../../components/Records';
 export default function TimeScreen() {
   const data = useDrinkingData();
   const c = usePalette();
-  const [selected, select] = useState<string>();
+  const [selected, setSelected] = useState<string>();
+  const [direction, setDirection] = useState(0);
+  const motion = useTransition();
+  const growth = useEntrance(motion.chart);
   const [monthly, setMonthly] = useState(false);
   const focus = selected && selected <= data.date ? selected : data.date;
   const { days, date } = data;
@@ -32,6 +38,11 @@ export default function TimeScreen() {
   const max = step * 5;
   const goalLine = period.rows.every((r) => !days[r.date] || days[r.date].goalMl === goal);
   const offset = (key: string) => (monthly ? monthDates(key) : weekDates(key));
+  function select(target?: string) {
+    const destination = target ?? data.date;
+    setDirection(destination === focus ? 0 : destination > focus ? 1 : -1);
+    setSelected(target);
+  }
   function move(target: string) {
     const dates = offset(target);
     const index = period.rows.findIndex((r) => r.date === focus);
@@ -44,22 +55,15 @@ export default function TimeScreen() {
       title="饮山记"
       right={<ActionButton title="今天" onPress={() => select(undefined)} />}
     >
-      <View
-        style={[
-          ui.row,
-          { gap: 0, borderColor: c.line, borderWidth: 1, borderRadius: 24, marginHorizontal: 14 },
-        ]}
-      >
-        {['按周', '按月'].map((k, i) => (
-          <ActionButton
-            key={k}
-            title={k}
-            style={{ flex: 1, borderRadius: 24 }}
-            kind={monthly === Boolean(i) ? 'main' : 'link'}
-            onPress={() => setMonthly(Boolean(i))}
-          />
-        ))}
-      </View>
+      <Segments
+        labels={['按周', '按月']}
+        style={{ marginHorizontal: 14 }}
+        selected={monthly ? 1 : 0}
+        onChange={(i) => {
+          setDirection(0);
+          setMonthly(i === 1);
+        }}
+      />
       <View style={{ gap: 7 }}>
         <View style={ui.row}>
           <ActionButton
@@ -82,186 +86,192 @@ export default function TimeScreen() {
           />
         </View>
         <View
-          style={{ alignItems: 'center', paddingVertical: 6, overflow: 'hidden', borderRadius: 16 }}
+          style={{
+            alignItems: 'center',
+            paddingVertical: 6,
+            overflow: 'hidden',
+            borderRadius: 16,
+          }}
         >
           <Mountains />
           <Label size={16}>日均饮水</Label>
-          <Text style={{ color: c.ink, fontSize: 44, fontFamily: 'serif', fontWeight: 'bold' }}>
-            {Math.round(period.avg)}
-            <Text style={{ fontSize: 20 }}> ml</Text>
-          </Text>
+          <Average amount={Math.round(period.avg)} />
         </View>
-        {!monthly ? (
-          <View style={{ flexDirection: 'row', paddingTop: 12 }}>
-            <View style={{ width: max >= 10000 ? 54 : 40, height: 152 }}>
-              {[0, 1, 2, 3, 4, 5].map((i) => (
-                <Text
-                  key={i}
-                  numberOfLines={1}
-                  adjustsFontSizeToFit
-                  style={{
-                    position: 'absolute',
-                    right: 6,
-                    bottom: (i * 152) / 5 - 8,
-                    fontSize: 11,
-                    color: c.sub,
-                  }}
-                >
-                  {i * step}
-                </Text>
-              ))}
+        <FadeThrough
+          key={(monthly ? 'month' : 'week') + first}
+          style={{ gap: 7 }}
+          direction={direction}
+          chart
+        >
+          {!monthly ? (
+            <View style={{ flexDirection: 'row', paddingTop: 12 }}>
+              <View style={{ width: max >= 10000 ? 54 : 40, height: 152 }}>
+                {[0, 1, 2, 3, 4, 5].map((i) => (
+                  <Text
+                    key={i}
+                    numberOfLines={1}
+                    adjustsFontSizeToFit
+                    style={{
+                      position: 'absolute',
+                      right: 6,
+                      bottom: (i * 152) / 5 - 8,
+                      fontSize: 11,
+                      color: c.sub,
+                    }}
+                  >
+                    {i * step}
+                  </Text>
+                ))}
+              </View>
+              <View style={[ui.flex, { flexDirection: 'row' }]}>
+                {week.rows.map((row, i) => {
+                  const future = row.date > date,
+                    active = row.date === focus;
+                  return (
+                    <Pressable
+                      key={row.date}
+                      disabled={future}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active, disabled: future }}
+                      accessibilityLabel={
+                        row.date +
+                        (future ? ' 未到' : ' ' + row.ml + ' ml' + (row.met ? ' 已达标' : ''))
+                      }
+                      onPress={() => select(row.date)}
+                      style={{
+                        flex: 1,
+                        alignItems: 'center',
+                        gap: 5,
+                        opacity: future ? 0.4 : 1,
+                      }}
+                    >
+                      <View
+                        style={{
+                          height: 152,
+                          width: '100%',
+                          alignItems: 'center',
+                          justifyContent: 'flex-end',
+                          borderBottomWidth: 1,
+                          borderColor: c.line,
+                        }}
+                      >
+                        {!future && row.ml > 0 ? (
+                          <GrowingBar height={Math.max(3, (151 * row.ml) / max)} progress={growth}>
+                            <Mountains bar met={row.met} index={i} />
+                          </GrowingBar>
+                        ) : (
+                          <View style={{ width: '65%', height: 3, backgroundColor: c.line }} />
+                        )}
+                      </View>
+                      <View
+                        style={{
+                          paddingHorizontal: 6,
+                          borderRadius: 10,
+                          alignItems: 'center',
+                          backgroundColor: active ? c.tint : 'transparent',
+                        }}
+                      >
+                        <Label bold={active} color={active ? c.brand : c.ink}>
+                          {'一二三四五六日'[i]}
+                        </Label>
+                        <Label muted size={12}>
+                          {Number(row.date.slice(-2))}
+                        </Label>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+                {goalLine && (
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      top: 151 * (1 - goal / max),
+                      borderTopWidth: 1,
+                      borderStyle: 'dashed',
+                      borderColor: c.brand,
+                    }}
+                  />
+                )}
+              </View>
             </View>
-            <View style={[ui.flex, { flexDirection: 'row' }]}>
-              {week.rows.map((row, i) => {
-                const future = row.date > date,
-                  active = row.date === focus;
+          ) : (
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+              {Array.from('一二三四五六日').map((day) => (
+                <Label
+                  key={day}
+                  muted
+                  style={{ width: '14.28%', textAlign: 'center', marginBottom: 6 }}
+                >
+                  {day}
+                </Label>
+              ))}
+              {start > 0 && <View style={{ width: `${start * 14.28}%` }} />}
+              {period.rows.map((row) => {
+                const future = row.date > data.date;
+                const active = focus === row.date;
                 return (
                   <Pressable
                     key={row.date}
                     disabled={future}
                     accessibilityRole="button"
-                    accessibilityState={{ selected: active, disabled: future }}
                     accessibilityLabel={
                       row.date +
                       (future ? ' 未到' : ' ' + row.ml + ' ml' + (row.met ? ' 已达标' : ''))
                     }
                     onPress={() => select(row.date)}
-                    style={{ flex: 1, alignItems: 'center', gap: 5, opacity: future ? 0.4 : 1 }}
+                    style={{
+                      width: '14.28%',
+                      paddingVertical: 5,
+                      alignItems: 'center',
+                      gap: 4,
+                      borderRadius: 14,
+                      backgroundColor: active ? c.tint : 'transparent',
+                      opacity: future ? 0.38 : 1,
+                    }}
                   >
+                    <Label bold={active} color={active ? c.brand : c.ink}>
+                      {Number(row.date.slice(-2))}
+                    </Label>
                     <View
                       style={{
-                        height: 152,
-                        width: '100%',
-                        alignItems: 'center',
-                        justifyContent: 'flex-end',
-                        borderBottomWidth: 1,
-                        borderColor: c.line,
+                        width: 7,
+                        height: 7,
+                        borderRadius: 5,
+                        backgroundColor: future
+                          ? 'transparent'
+                          : row.met
+                            ? c.brand
+                            : row.ml || row.unknown
+                              ? c.accent
+                              : c.line,
                       }}
-                    >
-                      {!future && row.ml > 0 ? (
-                        <View
-                          style={{
-                            height: Math.max(3, (151 * row.ml) / max),
-                            width: '74%',
-                            borderTopLeftRadius: 8,
-                            borderTopRightRadius: 8,
-                            overflow: 'hidden',
-                          }}
-                        >
-                          <Mountains bar met={row.met} index={i} />
-                        </View>
-                      ) : (
-                        <View style={{ width: '65%', height: 3, backgroundColor: c.line }} />
-                      )}
-                    </View>
-                    <View
-                      style={{
-                        paddingHorizontal: 6,
-                        borderRadius: 10,
-                        alignItems: 'center',
-                        backgroundColor: active ? c.tint : 'transparent',
-                      }}
-                    >
-                      <Label bold={active} color={active ? c.brand : c.ink}>
-                        {'一二三四五六日'[i]}
-                      </Label>
-                      <Label muted size={12}>
-                        {Number(row.date.slice(-2))}
-                      </Label>
-                    </View>
+                    />
                   </Pressable>
                 );
               })}
-              {goalLine && (
-                <View
-                  pointerEvents="none"
-                  style={{
-                    position: 'absolute',
-                    left: 0,
-                    right: 0,
-                    top: 151 * (1 - goal / max),
-                    borderTopWidth: 1,
-                    borderStyle: 'dashed',
-                    borderColor: c.brand,
-                  }}
-                />
-              )}
             </View>
-          </View>
-        ) : (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-            {Array.from('一二三四五六日').map((day) => (
-              <Label
-                key={day}
-                muted
-                style={{ width: '14.28%', textAlign: 'center', marginBottom: 6 }}
-              >
-                {day}
+          )}
+          {monthly ? (
+            <View style={ui.wrap}>
+              <Label color={c.brand} bold>
+                ● 达标
               </Label>
-            ))}
-            {start > 0 && <View style={{ width: `${start * 14.28}%` }} />}
-            {period.rows.map((row) => {
-              const future = row.date > data.date;
-              const active = focus === row.date;
-              return (
-                <Pressable
-                  key={row.date}
-                  disabled={future}
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    row.date +
-                    (future ? ' 未到' : ' ' + row.ml + ' ml' + (row.met ? ' 已达标' : ''))
-                  }
-                  onPress={() => select(row.date)}
-                  style={{
-                    width: '14.28%',
-                    paddingVertical: 5,
-                    alignItems: 'center',
-                    gap: 4,
-                    borderRadius: 14,
-                    backgroundColor: active ? c.tint : 'transparent',
-                    opacity: future ? 0.38 : 1,
-                  }}
-                >
-                  <Label bold={active} color={active ? c.brand : c.ink}>
-                    {Number(row.date.slice(-2))}
-                  </Label>
-                  <View
-                    style={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: 5,
-                      backgroundColor: future
-                        ? 'transparent'
-                        : row.met
-                          ? c.brand
-                          : row.ml || row.unknown
-                            ? c.accent
-                            : c.line,
-                    }}
-                  />
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
-        {monthly ? (
-          <View style={ui.wrap}>
-            <Label color={c.brand} bold>
-              ● 达标
+              <Label muted>
+                <Label color={c.accent}>●</Label> 未达标
+              </Label>
+              <Label muted>
+                <Label color={c.line}>●</Label> 无记录
+              </Label>
+            </View>
+          ) : (
+            <Label muted style={ui.center}>
+              {focus} · {period.rows.find((r) => r.date === focus)?.ml ?? 0} ml · 金色为达标日
             </Label>
-            <Label muted>
-              <Label color={c.accent}>●</Label> 未达标
-            </Label>
-            <Label muted>
-              <Label color={c.line}>●</Label> 无记录
-            </Label>
-          </View>
-        ) : (
-          <Label muted style={ui.center}>
-            {focus} · {period.rows.find((r) => r.date === focus)?.ml ?? 0} ml · 金色为达标日
-          </Label>
-        )}
+          )}
+        </FadeThrough>
       </View>
       <Album />
       <Card>
@@ -278,7 +288,9 @@ export default function TimeScreen() {
           <Label muted>旧记录有 {total.unknown} 杯容量未知。总量和日均只计已知毫升数。</Label>
         )}
       </Card>
-      <Records key={focus} date={focus} />
+      <FadeThrough key={focus} direction={direction}>
+        <Records date={focus} />
+      </FadeThrough>
     </Page>
   );
 }

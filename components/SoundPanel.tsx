@@ -4,6 +4,7 @@ import { useSound } from '../hooks/Sound';
 import { useEnvironment } from '../hooks/Environment';
 import { phases, skies } from '../utils/environment';
 import { ActionButton, Label, ui, usePalette } from './UI';
+import { Segments } from './motion/Segments';
 import { Item } from './Journal';
 
 function Level({
@@ -96,17 +97,11 @@ export function SoundPanel() {
           trackColor={{ true: c.brand }}
         />
       </View>
-      <View style={ui.row}>
-        {[false, true].map((v) => (
-          <ActionButton
-            key={String(v)}
-            title={v ? '仅静境' : '首页和静境'}
-            kind={v === p.fullOnly ? 'main' : 'soft'}
-            style={ui.flex}
-            onPress={() => change({ fullOnly: v })}
-          />
-        ))}
-      </View>
+      <Segments
+        labels={['首页和静境', '仅静境']}
+        selected={p.fullOnly ? 1 : 0}
+        onChange={(i) => change({ fullOnly: i === 1 })}
+      />
       <Label muted>
         轻点音量条调节。雨声随天气变化，林鸟、蝉鸣和夜虫随时段出现。省电时最多保留两层底声。
       </Label>

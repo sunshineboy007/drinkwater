@@ -16,6 +16,7 @@ type Preferences = { intensity: Intensity; eco: boolean };
 type Options = Preferences & {
   mode: Mode;
   active: boolean;
+  foreground: boolean;
   reduced: boolean;
   systemEco: boolean;
   change: (patch: Partial<Preferences>) => void;
@@ -88,7 +89,15 @@ export function MotionProvider({ children }: React.PropsWithChildren) {
   const mode = effectiveMotion(pref.intensity, reduced, systemEco || pref.eco);
   return (
     <Motion.Provider
-      value={{ ...pref, mode, active: active && focused, reduced, systemEco, change }}
+      value={{
+        ...pref,
+        mode,
+        active: active && focused,
+        foreground: active,
+        reduced,
+        systemEco,
+        change,
+      }}
     >
       {children}
     </Motion.Provider>

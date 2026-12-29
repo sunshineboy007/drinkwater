@@ -7,15 +7,15 @@
 <p align="center">在桌面轻点一下，记一杯水。每周一，收一封狐狸从山里寄来的信。</p>
 
 <p align="center">
-  <strong><a href="https://github.com/sunshineboy007/YinShan/releases/download/v1.8.2/YinShan-v1.8.2.apk">下载 Android 安装包 v1.8.2</a></strong>　｜　
-  <a href="https://github.com/sunshineboy007/YinShan/releases">更新记录</a>　｜　
+  <strong><a href="https://github.com/sunshineboy007/YinShan/releases/download/v1.8.3/YinShan-v1.8.3.apk">下载 Android 安装包 v1.8.3</a></strong>　｜
+  <a href="https://github.com/sunshineboy007/YinShan/releases/tag/v1.8.3">本版更新与文件校验</a>　｜
   <a href="docs/guide.md">使用指南</a>　｜　
   <a href="https://github.com/sunshineboy007/YinShan/issues">反馈问题</a>
 </p>
 
 <p align="center">无需注册　｜　离线记水　｜　<a href="LICENSE"><strong>源码公开，仅限非商业使用</strong></a></p>
 
-**未经权利人事先书面许可，禁止用于商业用途。**
+**未经相关权利人事先书面许可，源码、APK、原创素材及修改版均不可用于商业用途。**
 
 不得出售源码或安装包、付费上架、接入广告或内购变现，也不得用于商业产品或有偿交付。修改、换名或重新打包后仍须遵守[非商业使用许可](LICENSE)。
 
@@ -24,6 +24,14 @@
 饮山是一款 Android 喝水提醒应用。平时用桌面小组件就能记录，想歇一会儿时，可以打开湖边的山水，听溪流、看鱼群游过，或者翻翻上周的明信片。
 
 *A local-first Android water tracker with a home screen widget, smart reminders, nature sounds and weekly postcards.*
+
+## v1.8.3 ｜ 翻页与手势
+
+在「我的」里打开一项设置，详情会从右侧滑入。从屏幕左侧向右滑，或按系统返回键，就能回到刚才读到的位置。只想看一眼上一页，轻轻拖开一点再松手，详情就会回到原位。
+
+「饮山记」切换周、月时，旧图先淡出，新图再显示，日均饮水量随之变化。初次打开「山野图鉴」时，山水画卷展开，动植物逐行出现。进入静境，按钮和数字渐渐隐去，湖边的场景仍在继续。
+
+想少看一些动画，可以在「我的 → 场景动效」选择「轻柔」或「静止」。省电模式只保留短暂淡化，开启系统减弱动态效果后会关闭页面过渡。
 
 ## 第一次用饮山
 
@@ -38,7 +46,7 @@
 | 只在桌面提醒 | 单独打开小组件提醒，到点时水滴会变成暖金色 |
 | 读狐狸的信 | 轻点桌面或首页的信封。往期明信片都在「饮山记 → 山间来信」 |
 
-**从旧版升级**　建议先在「我的」导出 JSON 备份。此前从本仓库安装的同签名 v1.7.4 可以覆盖升级。遇到签名冲突请保留旧应用，卸载会清除本机数据。不同包名的应用需通过备份迁移，导入会替换当前数据。
+**从旧版升级**　建议先在「我的 → 本地数据」导出 JSON 备份。从本仓库安装的 v1.8.2 和 v1.7.4 可直接覆盖升级，无需卸载。遇到签名冲突请保留旧应用，卸载会清除本机数据。不同包名的应用需通过备份迁移，导入会替换当前数据。
 
 ## 一天有四种光，山里有自己的天气
 

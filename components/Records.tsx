@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Alert, Modal, Pressable, View } from 'react-native';
+import { FloatingPanel } from './motion/FloatingPanel';
+import { PressFeedback } from './motion/PressFeedback';
+import { Alert, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import type { DrinkingState, Entry } from '../types';
 import { useDrinkingData } from '../hooks/DrinkingProvider';
@@ -30,7 +32,7 @@ export function Editor({
   const [saving, setSaving] = useState(false);
   const needGoal = !amountOnly && !days[target];
   const valid = isMl(amount) && (!needGoal || isMl(goal));
-  async function save() {
+  async function save(dismiss: () => void) {
     if (!amountOnly) {
       try {
         localDate(target);
@@ -55,10 +57,10 @@ export function Editor({
     setSaving(false);
     if (saved) {
       if (amountOnly) onDrink?.(saved);
-      close();
+      dismiss();
     }
   }
-  function remove() {
+  function remove(dismiss: () => void) {
     if (!entry) return;
     Alert.alert('删除这条记录？', date + '  ' + entry.time + '  ·  ' + entry.ml + ' ml', [
       { text: '取消', style: 'cancel' },
@@ -67,44 +69,67 @@ export function Editor({
         style: 'destructive',
         onPress: async () => {
           setSaving(true);
-          if (await dispatch({ type: 'delete', id: entry.id, date })) close();
+          if (await dispatch({ type: 'delete', id: entry.id, date })) dismiss();
           setSaving(false);
         },
       },
     ]);
   }
   return (
-    <Modal visible animationType="slide" onRequestClose={close}>
-      <Page
-        title={entry ? '编辑饮水记录' : amountOnly ? '自定义容量' : '补录饮水'}
-        right={<ActionButton kind="soft" title="取消" onPress={close} />}
-      >
-        <Card>
-          <Field label="饮水量（ml）" value={amount} numeric change={setAmount} />
-          <View style={ui.wrap}>
-            {[100, 200, 250, 350, 500].map((ml) => (
-              <ActionButton key={ml} title={ml + ' ml'} onPress={() => setAmount(String(ml))} />
-            ))}
-          </View>
-          {!amountOnly && (
-            <>
-              <Field label="日期（YYYY-MM-DD）" value={target} maxLength={10} change={setTarget} />
-              <Field label="本地时间（HH:mm）" value={time} maxLength={5} change={setTime} />
-              {needGoal ? (
-                <Field label="补录日的目标（ml）" numeric value={goal} change={setGoal} />
-              ) : (
-                <Label muted>当日目标 {days[target]?.goalMl} ml</Label>
-              )}
-            </>
-          )}
-          <ActionButton title="保存记录" kind="main" disabled={!valid || saving} onPress={save} />
-          {entry && (
-            <ActionButton title="删除这条记录" kind="danger" disabled={saving} onPress={remove} />
-          )}
-        </Card>
-        {!valid && <Label color={c.danger}>请填写 1 到 99999 的整数。</Label>}
-      </Page>
-    </Modal>
+    <FloatingPanel
+      placement="bottom"
+      onDismiss={close}
+      style={{ maxHeight: '88%', overflow: 'hidden', backgroundColor: c.bg }}
+      dismissOnBackdrop={false}
+    >
+      {(dismiss) => (
+        <Page
+          sheet
+          title={entry ? '编辑饮水记录' : amountOnly ? '自定义容量' : '补录饮水'}
+          right={<ActionButton kind="soft" title="取消" onPress={dismiss} />}
+        >
+          <Card>
+            <Field label="饮水量（ml）" value={amount} numeric change={setAmount} />
+            <View style={ui.wrap}>
+              {[100, 200, 250, 350, 500].map((ml) => (
+                <ActionButton key={ml} title={ml + ' ml'} onPress={() => setAmount(String(ml))} />
+              ))}
+            </View>
+            {!amountOnly && (
+              <>
+                <Field
+                  label="日期（YYYY-MM-DD）"
+                  value={target}
+                  maxLength={10}
+                  change={setTarget}
+                />
+                <Field label="本地时间（HH:mm）" value={time} maxLength={5} change={setTime} />
+                {needGoal ? (
+                  <Field label="补录日的目标（ml）" numeric value={goal} change={setGoal} />
+                ) : (
+                  <Label muted>当日目标 {days[target]?.goalMl} ml</Label>
+                )}
+              </>
+            )}
+            <ActionButton
+              title="保存记录"
+              kind="main"
+              disabled={!valid || saving}
+              onPress={() => save(dismiss)}
+            />
+            {entry && (
+              <ActionButton
+                title="删除这条记录"
+                kind="danger"
+                disabled={saving}
+                onPress={() => remove(dismiss)}
+              />
+            )}
+          </Card>
+          {!valid && <Label color={c.danger}>请填写 1 到 99999 的整数。</Label>}
+        </Page>
+      )}
+    </FloatingPanel>
   );
 }
 
@@ -133,18 +158,17 @@ export function Records({ date }: { date: string }) {
       </View>
       {rows.length === 0 && !old?.cups && <Label muted>这一天还没有记录。</Label>}
       {rows.map((row) => (
-        <Pressable
+        <PressFeedback
           key={row.id}
           accessibilityRole="button"
           accessibilityLabel={'编辑 ' + row.time + ' 的 ' + row.ml + ' ml'}
-          style={({ pressed }) => [
+          style={[
             ui.row,
             {
               borderTopWidth: 1,
               borderColor: c.line,
               paddingTop: 12,
               minHeight: 46,
-              opacity: pressed ? 0.55 : 1,
             },
           ]}
           onPress={() => setEditing(row)}
@@ -155,12 +179,13 @@ export function Records({ date }: { date: string }) {
             {row.ml} ml
           </Label>
           <Ionicons name="chevron-forward" size={17} color={c.sub} />
-        </Pressable>
+        </PressFeedback>
       ))}
       {!!old?.cups && (
         <Label muted>
           旧版汇总 · {old.cups} 杯
-          {old.mlPerCup ? '（' + old.cups * old.mlPerCup + ' ml）' : '（杯量未知）'}，无单次时间。
+          {old.mlPerCup ? '（' + old.cups * old.mlPerCup + ' ml）' : '（杯量未知）'}
+          ，无单次时间。
           {!old.dailyGoal || !old.mlPerCup ? '沿用旧版达标结果。' : ''}
         </Label>
       )}

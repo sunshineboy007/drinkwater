@@ -9,6 +9,84 @@ const {
   flight,
   leafPath,
 } = require('../.expo/logic-tests/utils/motion');
+const {
+  navigationMotion,
+  chartEntrance,
+  chartExitShare,
+  finishBack,
+  backProgress,
+  staggerProgress,
+} = require('../.expo/logic-tests/constants/transitions');
+
+test('页面动效继承静止、系统减弱动态和后台状态，省电仅保留短淡化', () => {
+  for (const mode of ['natural', 'soft', 'eco', 'off']) {
+    assert.ok(Object.values(navigationMotion(mode, false)).every((n) => n === 0));
+  }
+  for (const intensity of ['natural', 'soft', 'off']) {
+    assert.equal(navigationMotion(effectiveMotion(intensity, true, false), true).tab, 0);
+  }
+  const eco = navigationMotion('eco', true);
+  for (const key of [
+    'ink',
+    'depth',
+    'lift',
+    'parallax',
+    'rise',
+    'shrink',
+    'stagger',
+    'chart',
+    'press',
+  ]) {
+    assert.equal(eco[key], 0, key);
+  }
+  for (const key of ['push', 'pop', 'tab', 'dismiss', 'panel', 'swap', 'quiet']) {
+    assert.ok(eco[key] > 0 && eco[key] <= 120, key);
+  }
+});
+
+test('周月图表交替出现，旧图退出期间不叠加另一组数字', () => {
+  for (const mode of ['natural', 'soft', 'eco', 'off']) {
+    const { swap } = navigationMotion(mode, true);
+    let previous = 0;
+    for (let ms = 0; ms <= swap; ms++) {
+      const opacity = chartEntrance(swap ? ms / swap : 1);
+      if (swap && ms <= swap * chartExitShare) assert.equal(opacity, 0);
+      assert.ok(opacity >= previous && opacity <= 1);
+      previous = opacity;
+    }
+    assert.equal(previous, 1);
+  }
+});
+
+test('层叠返回考虑屏宽、划动速度和反向取消，过拖不越界', () => {
+  for (const w of [320, 360, 412, 600, 1200]) {
+    assert.equal(backProgress(-18, w), 0);
+    assert.equal(backProgress(w + 1, w), 1);
+    assert.equal(finishBack(backProgress(0.31 * w, w), 60), false);
+    assert.equal(finishBack(backProgress(0.33 * w, w), 0), true);
+    assert.equal(finishBack(backProgress(0.5 * w, w), -620), false);
+    assert.equal(finishBack(backProgress(0.08 * w, w), 950), true);
+    assert.equal(finishBack(backProgress(0.02 * w, w), 950), false);
+  }
+  assert.equal(backProgress(0, 0), 0);
+});
+
+test('图鉴六行依次出现，最后一行在 350 毫秒内完成，静止模式内容始终可见', () => {
+  for (const mode of ['natural', 'soft', 'eco', 'off']) {
+    const { row, stagger } = navigationMotion(mode, true);
+    assert.ok(row + 5 * stagger <= 350);
+    for (let index = 0; index < 6; index++) {
+      assert.equal(staggerProgress(index * stagger, index, row, stagger), row ? 0 : 1);
+      let last = 0;
+      for (let t = 0; t <= 350; t++) {
+        const value = staggerProgress(t, index, row, stagger);
+        assert.ok(value >= last && value <= 1);
+        last = value;
+      }
+      assert.equal(last, 1);
+    }
+  }
+});
 
 test('系统减弱动态、静止设置始终优于省电与触摸反馈', () => {
   for (const option of ['natural', 'soft', 'off']) {

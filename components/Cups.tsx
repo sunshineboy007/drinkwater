@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { Alert, Pressable, View } from 'react-native';
+import { FadeThrough } from './motion/PageTransition';
+import { PressFeedback } from './motion/PressFeedback';
+import { Alert, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useDrinkingData } from '../hooks/DrinkingProvider';
 import { cupIcons, type Cup } from '../types';
@@ -67,7 +69,7 @@ export function Cups({ onDrink }: Props) {
       void commit(list, primary ? next.id : current);
     }
     return (
-      <View style={{ gap: 12 }}>
+      <FadeThrough style={{ gap: 12 }}>
         <Label bold size={17}>
           {edit.id ? '编辑杯子' : '添加杯子'}
         </Label>
@@ -82,7 +84,7 @@ export function Cups({ onDrink }: Props) {
         {!isMl(ml) && <Label color={c.danger}>请填写 1 到 99999 的整数。</Label>}
         <View style={ui.wrap}>
           {cupIcons.map((icon, i) => (
-            <Pressable
+            <PressFeedback
               key={icon}
               disabled={blocked}
               accessibilityRole="radio"
@@ -99,13 +101,13 @@ export function Cups({ onDrink }: Props) {
               }}
             >
               <Ionicons name={icon} size={23} color={edit.icon === icon ? c.on : c.brand} />
-            </Pressable>
+            </PressFeedback>
           ))}
         </View>
         {current === edit.id ? (
           <Label muted>默认杯量会同步到水滴和桌面小组件。</Label>
         ) : (
-          <Pressable
+          <PressFeedback
             disabled={blocked}
             accessibilityRole="checkbox"
             accessibilityState={{ checked: primary }}
@@ -115,7 +117,7 @@ export function Cups({ onDrink }: Props) {
           >
             <Ionicons name={primary ? 'checkbox' : 'square-outline'} size={22} color={c.brand} />
             <Label>设为默认杯子</Label>
-          </Pressable>
+          </PressFeedback>
         )}
         <View style={ui.row}>
           <ActionButton disabled={blocked} title="取消" onPress={() => setEdit(null)} />
@@ -135,7 +137,7 @@ export function Cups({ onDrink }: Props) {
             onPress={() => remove(edit)}
           />
         )}
-      </View>
+      </FadeThrough>
     );
   }
   return (
@@ -151,13 +153,13 @@ export function Cups({ onDrink }: Props) {
           key={cup.id}
           style={[ui.row, { backgroundColor: c.surface, borderRadius: 16, padding: 6 }]}
         >
-          <Pressable
+          <PressFeedback
             accessibilityRole="button"
             accessibilityLabel={(onDrink ? '记录' : '编辑') + cup.name + ' ' + cup.ml + ' ml'}
             disabled={blocked}
             onPress={() => (onDrink ? onDrink(cup.ml) : open(cup))}
             onLongPress={() => open(cup)}
-            style={({ pressed }) => [ui.flex, ui.row, { padding: 6, opacity: pressed ? 0.6 : 1 }]}
+            style={[ui.flex, ui.row, { padding: 6 }]}
           >
             <View style={{ backgroundColor: c.tint, borderRadius: 14, padding: 10 }}>
               <Ionicons name={cup.icon} color={c.brand} size={24} />
@@ -168,8 +170,8 @@ export function Cups({ onDrink }: Props) {
                 {cup.ml} ml{cup.id === current ? ' · 默认' : ''}
               </Label>
             </View>
-          </Pressable>
-          <Pressable
+          </PressFeedback>
+          <PressFeedback
             disabled={blocked}
             style={{ padding: 13 }}
             accessibilityLabel={'编辑杯子 ' + cup.name}
@@ -177,7 +179,7 @@ export function Cups({ onDrink }: Props) {
             onPress={() => open(cup)}
           >
             <Ionicons name="create-outline" size={21} color={c.brand} />
-          </Pressable>
+          </PressFeedback>
         </View>
       ))}
       <Label muted>

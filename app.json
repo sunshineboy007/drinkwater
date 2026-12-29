@@ -2,7 +2,7 @@
   "expo": {
     "name": "饮山",
     "slug": "drinkwater",
-    "version": "1.8.2",
+    "version": "1.8.3",
     "orientation": "portrait",
     "icon": "./assets/yinshan-icon.png",
     "userInterfaceStyle": "light",
@@ -17,7 +17,7 @@
         "foregroundImage": "./assets/yinshan-foreground.png",
         "monochromeImage": "./assets/yinshan-mono.png"
       },
-      "versionCode": 182,
+      "versionCode": 183,
       "package": "com.drinkwater.app"
     },
     "web": {

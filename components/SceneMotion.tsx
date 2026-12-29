@@ -36,7 +36,7 @@ function createScene(
   night: boolean,
   stage: number,
   mode: Mode,
-  quiet: boolean,
+  quiet: { current: boolean },
   weather?: { current?: Atmosphere },
 ) {
   const artwork = artFrame(width, height);
@@ -138,7 +138,13 @@ function createScene(
         t - lastWave > 0.72 &&
         painter.water(finger.x, finger.y)
       ) {
-        pushWave(state.waves, { x: finger.x, y: finger.y, born: t, strength: 0.48, fast: false });
+        pushWave(state.waves, {
+          x: finger.x,
+          y: finger.y,
+          born: t,
+          strength: 0.48,
+          fast: false,
+        });
         lastWave = t;
       }
       state.waves = state.waves.filter((w) => t - w.born < 1.72);
@@ -209,7 +215,7 @@ function createScene(
     dist = 0;
     state.finger = { x, y, start: t, held: true };
     const water = painter.water(x, y);
-    const part = quiet ? partAt(px, py) : undefined;
+    const part = exit ? partAt(px, py) : undefined;
     petting = !!part;
     following = !!(
       !part &&
@@ -240,10 +246,11 @@ function createScene(
     else if (foam) state.foamAt = t;
     else if (flower) state.flowersAt = t;
     else if (exit && t - previousTap < 0.32 && Math.hypot(x - previousX, y - previousY) < 28) {
+      previousTap = -1;
       exit();
       return;
     }
-    previousTap = water || moon || part || flower || foam ? -1 : t;
+    previousTap = !exit || water || moon || part || flower || foam ? -1 : t;
     previousX = x;
     previousY = y;
     wake(3.4);
@@ -338,13 +345,15 @@ export default function SceneMotion({
 }: MotionProps) {
   const { effect } = useSound();
   const quiet = !!exit;
+  const full = useRef(quiet);
   const weather = useRef(climate);
   useEffect(() => {
+    full.current = quiet;
     weather.current = climate;
-  }, [climate]);
+  }, [climate, quiet]);
   const scene = useMemo(
-    () => createScene(width, height, night, stage, mode, quiet, weather),
-    [width, height, night, stage, mode, quiet],
+    () => createScene(width, height, night, stage, mode, full, weather),
+    [width, height, night, stage, mode],
   );
   const [picture, setPicture] = useState<SkPicture>();
 
